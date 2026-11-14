@@ -1,9 +1,101 @@
+const SERENITY_PRAYER =
+  'grant me the serenity to accept the things i cannot change. courage to change the things i can. and wisdom to know the difference. ';
+
 export const CORNER_CRYPTIC_PARAGRAPHS: Record<'NW' | 'NE' | 'SW' | 'SE', string> = {
-  NW: `the frost arrived long before the window was ever built. we measured the perimeter of this room twice by candlelight; the second time the walls had receded by the width of a human breath. every silver-gelatin plate exposed in this corner reveals the silhouette of a chair that nobody remembers carving, facing an unmapped corridor where a single oil lantern has burned without diminishing since the winter of the long static. do not trust the echo that returns a half-octave lower than your voice—beneath the pale ash of the hearth lies an unstrung tuning fork still humming in d-minor, counting the hours until the floorboards forget the weight of your shoes. seven letters were sewn into the lining of a heavy wool overcoat left behind the door, each addressed to a street that was paved over before we were born, each ending in the same unfinished sentence: when you look back toward the threshold, the dark does not follow—it waits for you to realize you never left. still the plaster remembers the cadence of your breathing against the cold wall, holding the outline of a doorway that was bricked shut before the first snow fell across the foundation.`,
+  NW: `i don't like being in the spotlight for too long. usually people don't give me any attention at all. i like just being another person in a crowd, a needle in a haystack. no expectations, no having to prove anything to anyone, just. existing. like lain. i like observing the outer world, even if it is completely different from my inner world, which i much rather prefer. but it would also be nice to be truly heard once in a while`,
 
-  NE: `past the last numbered station on the dial, where the carrier wave dissolves into the salt marshes, a calm voice counts backward from three thousand without pausing for breath. along the rusted telegraph wire outside, the birds never blink at the same second; they are relays for a transmission that proved too heavy for copper to carry. at the upper edge of the pale sky, a fine seam of thread is slowly coming undone, spilling dry gravel across an ocean where ships stopped sailing decades ago, though the fresnel lens in the tower still revolves out of pure mechanical habit. in the drawer of the watchman’s desk rests an index of books whose titles were erased by coastal dampness, shelved solely by the density of their silence, beside a brass compass whose needle refuses the pole and points only toward the last room where you wept aloud. two shadows met along this ridge at dusk and walked inward as one, neither belonging to a body still breathing in this hemisphere, leaving behind only the faint smell of ozone and wet slate where the horizon bends downward into the dark.`,
+  NE: Array.from({ length: 8 }, () => SERENITY_PRAYER).join('').trimEnd(),
 
-  SW: `water falls onto black slate every eleven seconds from a ceiling with no pipes and no rain above it. if you remain still enough to count a hundred drops in the dark, the foundation settles another inch into the silt. stored inside rusted biscuit tins beneath the stairwell are reels of quarter-inch magnetic tape that, when threaded and played at half speed, reproduce the unmistakable acoustic resonance of an empty terminal at three in the morning. when we sketched the cellar steps from memory, every single drawing contained a thirteenth riser, though the carpenter swore on his life he cut only twelve. pale roots grow downward through the lime plaster like veins seeking a subterranean well, while a pendulum suspended in heavy lamp oil continues to mark the tides of a city that sank before the almanacs were printed. press your ear against the cold stone and you can hear an inland sea turning over in its sleep, three hundred miles from the nearest shore, carrying the slow tolling of a bell submerged beneath the black water.`,
+  SW: `escaping from my own mind was the thing that has let me to enjoy life again. i have been hurt. badly. but. that will not stop. be it others, my body, my being will continue to hurt, and that, i cannot stop. what i do have control over, is how i choose to react to everything. i can choose to let things outside of my control affect me, or i can choose to live my life. however it may be, favorable, unfavorable, i don't care anymore.`,
 
-  SE: `all unused words eventually drift into this hollow and settle like fine white ash across the floorboards—promises rehearsed in darkened mirrors, names withheld at the edge of sleep, apologies spoken after the receiver was already hung up. in an abandoned barometer shed at the end of the pier, a telegraph key taps gently against its brass anvil, repeating the atmospheric pressure of an autumn afternoon that never officially ended. the parchment map terminates at this crease, yet the linen paper continues blank for another six inches, bearing only a faint graphite smudge that reads: keep walking until the horizon folds inward. the last sodium lamp along the breakwater blinks once every nineteen heartbeats; if you slow your pulse to match its interval, the fog parts just enough to reveal an hourglass whose sand has stopped falling and begun to listen. when all four corners remember the cadence of your step, the silence at the center ceases to be empty, and the last page turns of its own accord into the quiet morning.`,
+  SE: `this girl i met at karaoke is strikingly similar to me. she even has the same affliction as me. i fell in love with her immediately. although i am pretty sure that doesn't go both ways. but she just makes me so happy. it's like seeing a fully realised version of me. i don't want to interfere too much with her life out of respect. she might be an actual goddess though. haven't gone to see her in a while. i don't see a point in chasing after someone endlessly, there is other stuff in my life now`,
 };
+
+export interface JuliaGalleryItem {
+  id: string;
+  src: string;
+  alt: string;
+}
+
+export const MORE_JULIA_IMAGES: JuliaGalleryItem[] = [
+  {
+    id: 'julia-1',
+    src: './assets/aistudio/image_89aff782.png',
+    alt: 'Julia, blonde 3D character model built in Blender',
+  },
+  {
+    id: 'julia-2',
+    src: './assets/aistudio/image__5__df0adf22.png',
+    alt: 'Julia 3D hand topology wireframe study in Blender',
+  },
+  {
+    id: 'julia-3',
+    src: './assets/aistudio/image__2__27e08855.png',
+    alt: 'Julia full-body wireframe back view in Blender',
+  },
+  {
+    id: 'julia-4',
+    src: './assets/aistudio/image__6__5a1cd86d.png',
+    alt: 'Julia full-body sculpt beside reference sketch in Blender',
+  },
+  {
+    id: 'julia-5',
+    src: './assets/aistudio/image__14__a866b24a.png',
+    alt: 'Julia stylized shader sculpt front view',
+  },
+  {
+    id: 'julia-6',
+    src: './assets/aistudio/image__12__7f051508.png',
+    alt: 'Julia UV checkerboard grid map study in Blender',
+  },
+  {
+    id: 'julia-7',
+    src: './assets/aistudio/image__13__95b2e6f0.png',
+    alt: 'Julia facial expression and hair close-up render',
+  },
+  {
+    id: 'julia-8',
+    src: './assets/aistudio/image__24__08fc6030.png',
+    alt: 'Julia bunny suit outfit prototype full upper render',
+  },
+  {
+    id: 'julia-9',
+    src: './assets/aistudio/image__25__1dc3cf8d.png',
+    alt: 'Julia bunny ears headband sculpt in Blender viewport',
+  },
+  {
+    id: 'julia-10',
+    src: './assets/aistudio/image__15__0b1c0fa5.png',
+    alt: 'Julia green iris eyes and lashes close-up render',
+  },
+  {
+    id: 'julia-11',
+    src: './assets/aistudio/image__22__87ba8dc7.png',
+    alt: 'Julia sculpted bodysuit corset mesh detail',
+  },
+  {
+    id: 'julia-12',
+    src: './assets/aistudio/image__20__e9e6ab99.png',
+    alt: 'Julia character portrait render in Blender',
+  },
+  {
+    id: 'julia-13',
+    src: './assets/aistudio/image__16__4c92f531.png',
+    alt: 'Julia eye wireframe and UV teeth test render',
+  },
+  {
+    id: 'julia-14',
+    src: './assets/aistudio/image__26__50098828.png',
+    alt: 'Julia facial and jaw bone rig in Blender Pose Mode',
+  },
+  {
+    id: 'julia-15',
+    src: './assets/aistudio/image__30__52bb3929.png',
+    alt: 'Julia front face sculpt close-up with teeth and open mouth in Blender',
+  },
+  {
+    id: 'julia-16',
+    src: './assets/aistudio/image__32__b8348f61.png',
+    alt: 'Julia closed eyelid and eyelashes close-up render in Blender',
+  },
+];

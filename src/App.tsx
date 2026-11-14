@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
   PanelId,
+  LATEST_BLOG_PANEL_ID,
   getCoordForPanel,
   moveByDelta,
   resolveSwipeDelta,
@@ -12,9 +13,16 @@ import { WestCreativePanel } from './components/WestCreativePanel';
 import { EastSoftwarePanel } from './components/EastSoftwarePanel';
 import { SouthAboutPanel } from './components/SouthAboutPanel';
 import { CornerCrypticPanel } from './components/CornerCrypticPanel';
+import { BlogPostPanel } from './components/BlogPostPanel';
+import { SecretSisterPanel } from './components/SecretSisterPanel';
+import { MoreJuliaPanel } from './components/MoreJuliaPanel';
 
 export default function App() {
   const [activePanel, setActivePanel] = useState<PanelId>('C');
+  const [showSecretSister, setShowSecretSister] = useState<boolean>(false);
+  const [showMoreJulia, setShowMoreJulia] = useState<boolean>(false);
+  const [isPanelModalOpen, setIsPanelModalOpen] = useState<boolean>(false);
+  const [transitionDurationMs, setTransitionDurationMs] = useState<number>(640);
 
   const [visitCounts, setVisitCounts] = useState<Record<PanelId, number>>({
     NW: 0,
@@ -23,6 +31,7 @@ export default function App() {
     W: 0,
     C: 1,
     E: 0,
+    BLOG_1: 0,
     SW: 0,
     S: 0,
     SE: 0,
@@ -52,6 +61,8 @@ export default function App() {
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const wheelCooldownRef = useRef<number>(0);
 
+  const isNavigationLocked = showSecretSister || showMoreJulia || isPanelModalOpen;
+
   const ensureAudioAwake = useCallback(() => {
     if (!audioStarted) {
       const ok = soundEngine.init();
@@ -64,6 +75,11 @@ export default function App() {
       ensureAudioAwake();
       setActivePanel((prev) => {
         if (prev !== target) {
+          const prevCoord = getCoordForPanel(prev);
+          const nextCoord = getCoordForPanel(target);
+          const distance = Math.abs(nextCoord.col - prevCoord.col) + Math.abs(nextCoord.row - prevCoord.row);
+          setTransitionDurationMs(distance > 1 ? 1300 : 640);
+
           soundEngine.playPanelTransition(target);
           setVisitCounts((counts) => ({
             ...counts,
@@ -76,9 +92,19 @@ export default function App() {
     [ensureAudioAwake]
   );
 
+  const handleOpenSecretSister = useCallback(() => {
+    setShowSecretSister(true);
+  }, []);
+
+  const handleCloseSecretSister = useCallback(() => {
+    setShowSecretSister(false);
+  }, []);
+
   // Keyboard navigation (Arrow keys)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isNavigationLocked) return;
+
       if (e.key === 'ArrowUp') {
         e.preventDefault();
         navigateToPanel(moveByDelta(activePanel, -1, 0));
@@ -96,7 +122,7 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activePanel, navigateToPanel]);
+  }, [activePanel, isNavigationLocked, navigateToPanel]);
 
   // Global window pointermove / pointerup listeners with strict single-axis locking
   useEffect(() => {
@@ -127,6 +153,8 @@ export default function App() {
       dragRef.current.lockedAxis = null;
       setDragOffset({ x: 0, y: 0 });
 
+      if (isNavigationLocked) return;
+
       const { dRow, dCol } = resolveSwipeDelta(dx, dy, 24);
       if (dRow !== 0 || dCol !== 0) {
         const next = moveByDelta(activePanel, dRow, dCol);
@@ -143,10 +171,16 @@ export default function App() {
       window.removeEventListener('pointerup', onWindowPointerUp);
       window.removeEventListener('pointercancel', onWindowPointerUp);
     };
-  }, [activePanel, navigateToPanel]);
+  }, [activePanel, isNavigationLocked, navigateToPanel]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isNavigationLocked) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, [data-no-drag]')) {
+      return;
+    }
     ensureAudioAwake();
+
     dragRef.current = {
       active: true,
       pointerId: e.pointerId,
@@ -161,6 +195,8 @@ export default function App() {
   // Trackpad / Wheel 2D swipe support anywhere
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     ensureAudioAwake();
+    if (isNavigationLocked) return;
+
     const now = performance.now();
     if (now - wheelCooldownRef.current < 520) return;
 
@@ -179,19 +215,27 @@ export default function App() {
     <main
       onPointerDown={handlePointerDown}
       onWheel={handleWheel}
+      onScroll={(e) => {
+        if (e.currentTarget.scrollLeft !== 0) e.currentTarget.scrollLeft = 0;
+        if (e.currentTarget.scrollTop !== 0) e.currentTarget.scrollTop = 0;
+      }}
       data-active-panel={activePanel}
-      className="relative w-screen h-screen overflow-hidden bg-black text-[#EAE6DF] select-none cursor-grab active:cursor-grabbing"
+      className="relative w-screen h-screen overflow-clip bg-black text-[#EAE6DF] select-none cursor-grab active:cursor-grabbing"
     >
       <div
         style={{
           transform: `translate3d(calc(${-activeCol * 100}vw + ${dragOffset.x}px), calc(${-activeRow * 100}vh + ${dragOffset.y}px), 0)`,
           transition: dragRef.current.active
             ? 'none'
-            : 'transform 640ms cubic-bezier(0.16, 1, 0.3, 1)',
+            : `transform ${transitionDurationMs}ms ${
+                transitionDurationMs > 800
+                  ? 'cubic-bezier(0.22, 1, 0.36, 1)'
+                  : 'cubic-bezier(0.16, 1, 0.3, 1)'
+              }`,
         }}
-        className="w-[300vw] h-[300vh] grid grid-cols-3 grid-rows-3 will-change-transform"
+        className="w-[400vw] h-[300vh] grid grid-cols-4 grid-rows-3 will-change-transform"
       >
-        {/* Row 0: NW, N, NE */}
+        {/* Row 0: NW, N, NE, empty */}
         <div className="w-screen h-screen overflow-hidden">
           <CornerCrypticPanel
             panelId="NW"
@@ -201,7 +245,7 @@ export default function App() {
         </div>
 
         <div className="w-screen h-screen overflow-hidden">
-          <NorthGamePanel />
+          <NorthGamePanel onModalOpenChange={setIsPanelModalOpen} />
         </div>
 
         <div className="w-screen h-screen overflow-hidden">
@@ -212,9 +256,15 @@ export default function App() {
           />
         </div>
 
-        {/* Row 1: W, C, E */}
+        <div className="w-screen h-screen overflow-hidden" aria-hidden="true" />
+
+        {/* Row 1: W, C, E, BLOG_1 */}
         <div className="w-screen h-screen overflow-hidden">
-          <WestCreativePanel />
+          <WestCreativePanel
+            onNavigateToLatestBlog={() => navigateToPanel(LATEST_BLOG_PANEL_ID)}
+            onOpenMoreJulia={() => setShowMoreJulia(true)}
+            onModalOpenChange={setIsPanelModalOpen}
+          />
         </div>
 
         <div className="w-screen h-screen overflow-hidden">
@@ -225,7 +275,11 @@ export default function App() {
           <EastSoftwarePanel />
         </div>
 
-        {/* Row 2: SW, S, SE */}
+        <div className="w-screen h-screen overflow-hidden">
+          <BlogPostPanel onReturnToCreative={() => navigateToPanel('W')} />
+        </div>
+
+        {/* Row 2: SW, S, SE, empty */}
         <div className="w-screen h-screen overflow-hidden">
           <CornerCrypticPanel
             panelId="SW"
@@ -235,7 +289,7 @@ export default function App() {
         </div>
 
         <div className="w-screen h-screen overflow-hidden">
-          <SouthAboutPanel />
+          <SouthAboutPanel onOpenSecret={handleOpenSecretSister} />
         </div>
 
         <div className="w-screen h-screen overflow-hidden">
@@ -245,7 +299,12 @@ export default function App() {
             visitCount={visitCounts.SE}
           />
         </div>
+
+        <div className="w-screen h-screen overflow-hidden" aria-hidden="true" />
       </div>
+
+      {showSecretSister && <SecretSisterPanel onReturn={handleCloseSecretSister} />}
+      {showMoreJulia && <MoreJuliaPanel onReturn={() => setShowMoreJulia(false)} />}
     </main>
   );
 }

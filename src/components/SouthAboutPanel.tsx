@@ -1,6 +1,10 @@
 import React from 'react';
 
-export const SouthAboutPanel: React.FC = () => {
+interface SouthAboutPanelProps {
+  onOpenSecret: () => void;
+}
+
+export const SouthAboutPanel: React.FC<SouthAboutPanelProps> = ({ onOpenSecret }) => {
   return (
     <section
       aria-label="about"
@@ -14,8 +18,17 @@ export const SouthAboutPanel: React.FC = () => {
         </div>
 
         <div className="my-auto max-w-4xl">
-          <p className="font-tangerine lowercase text-4xl sm:text-5xl md:text-6xl text-[#EAE6DF]/85 leading-snug tracking-wide">
-            lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.
+          <p className="font-josefin-slab font-light text-2xl sm:text-[1.8rem] md:text-[2rem] text-[#EAE6DF]/90 leading-[1.6] tracking-wide">
+            i would describe myself as &ldquo;lightning in a bottle&rdquo;. a very rare and unique entity, that you can interact with and understand only if such things are desired. an{' '}
+            <button
+              type="button"
+              onClick={onOpenSecret}
+              data-no-drag
+              className="inline cursor-pointer no-underline hover:underline hover:decoration-[#EAE6DF]/85 hover:underline-offset-4 hover:text-white transition-all focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#EAE6DF]"
+            >
+              unreal desire
+            </button>
+            , if you will.
           </p>
         </div>
 

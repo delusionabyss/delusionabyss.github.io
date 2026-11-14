@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "@fontsource/redaction-35";
 @custom-variant dark (&:where(.dark, .dark *));
+@custom-variant phone-landscape (@media (orientation: landscape) and (max-height: 520px));
 
 @layer base {
   :root {
@@ -25,7 +26,7 @@
     background-color: #000000;
     color: #EAE6DF;
     font-family: 'Cormorant Garamond', Georgia, serif;
-    overflow: hidden;
+    overflow: clip;
     touch-action: none;
   }
 }
@@ -47,6 +48,10 @@
 
 .font-tangerine {
   font-family: 'Tangerine', cursive;
+}
+
+.font-josefin-slab {
+  font-family: 'Josefin Slab', Georgia, serif;
 }
 
 .font-serif-abyss {

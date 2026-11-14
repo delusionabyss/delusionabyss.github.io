@@ -1,19 +1,19 @@
-export type PanelId = 'NW' | 'N' | 'NE' | 'W' | 'C' | 'E' | 'SW' | 'S' | 'SE';
+export type PanelId = 'NW' | 'N' | 'NE' | 'W' | 'C' | 'E' | 'BLOG_1' | 'SW' | 'S' | 'SE';
 
 export interface GridCoord {
   row: 0 | 1 | 2;
-  col: 0 | 1 | 2;
+  col: 0 | 1 | 2 | 3;
 }
 
 export interface PanelMetadata {
   id: PanelId;
   row: 0 | 1 | 2;
-  col: 0 | 1 | 2;
+  col: 0 | 1 | 2 | 3;
   compassLabel: string;
   coordinateLabel: string;
   title: string;
   subtitle: string;
-  kind: 'center' | 'cardinal' | 'diagonal';
+  kind: 'center' | 'cardinal' | 'diagonal' | 'blog';
 }
 
 export const GRID_PANELS: Record<PanelId, PanelMetadata> = {
@@ -77,6 +77,16 @@ export const GRID_PANELS: Record<PanelId, PanelMetadata> = {
     subtitle: 'minimalist tools, compilers, and quiet engines',
     kind: 'cardinal',
   },
+  BLOG_1: {
+    id: 'BLOG_1',
+    row: 1,
+    col: 3,
+    compassLabel: 'BLOG 1',
+    coordinateLabel: '+2, 0',
+    title: 'blog post 1',
+    subtitle: 'is this thing on',
+    kind: 'blog',
+  },
   SW: {
     id: 'SW',
     row: 2,
@@ -109,14 +119,15 @@ export const GRID_PANELS: Record<PanelId, PanelMetadata> = {
   },
 };
 
-export const GRID_MATRIX: PanelId[][] = [
-  ['NW', 'N', 'NE'],
-  ['W', 'C', 'E'],
-  ['SW', 'S', 'SE'],
+export const GRID_MATRIX: (PanelId | null)[][] = [
+  ['NW', 'N', 'NE', null],
+  ['W', 'C', 'E', 'BLOG_1'],
+  ['SW', 'S', 'SE', null],
 ];
 
-export const ALL_PANEL_IDS: PanelId[] = ['NW', 'N', 'NE', 'W', 'C', 'E', 'SW', 'S', 'SE'];
+export const ALL_PANEL_IDS: PanelId[] = ['NW', 'N', 'NE', 'W', 'C', 'E', 'BLOG_1', 'SW', 'S', 'SE'];
 export const CORNER_PANEL_IDS: PanelId[] = ['NW', 'NE', 'SW', 'SE'];
+export const LATEST_BLOG_PANEL_ID: PanelId = 'BLOG_1';
 
 export function getCoordForPanel(id: PanelId): GridCoord {
   const meta = GRID_PANELS[id];
@@ -124,7 +135,7 @@ export function getCoordForPanel(id: PanelId): GridCoord {
 }
 
 export function getPanelAtCoord(row: number, col: number): PanelId | null {
-  if (row < 0 || row > 2 || col < 0 || col > 2) {
+  if (row < 0 || row >= GRID_MATRIX.length || col < 0 || col >= (GRID_MATRIX[row]?.length ?? 0)) {
     return null;
   }
   return GRID_MATRIX[row][col];
@@ -146,9 +157,8 @@ export function clampGridIndex(val: number): 0 | 1 | 2 {
  */
 export function moveByDelta(current: PanelId, dRow: number, dCol: number): PanelId {
   const { row, col } = getCoordForPanel(current);
-  const nextRow = clampGridIndex(row + dRow);
-  const nextCol = clampGridIndex(col + dCol);
-  return GRID_MATRIX[nextRow][nextCol];
+  const target = getPanelAtCoord(row + dRow, col + dCol);
+  return target ?? current;
 }
 
 /**

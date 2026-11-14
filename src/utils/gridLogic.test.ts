@@ -55,9 +55,19 @@ test('Swipes are strictly orthogonal (only up, down, left, right) and corners ar
   assert.equal(moveByDelta(northPanel, rightSwipe.dRow, rightSwipe.dCol), 'NW');
 });
 
-test('Clamping prevents moving outside the 3x3 grid bounds', () => {
+test('Bounds prevent moving outside valid grid panels including BLOG_1 right of E', () => {
   assert.equal(moveByDelta('NW', -1, -1), 'NW');
   assert.equal(moveByDelta('SE', 1, 1), 'SE');
+  assert.equal(moveByDelta('NE', 0, 1), 'NE');
+  assert.equal(moveByDelta('SE', 0, 1), 'SE');
+  assert.equal(moveByDelta('E', 0, 1), 'BLOG_1');
+  assert.equal(moveByDelta('BLOG_1', 0, 1), 'BLOG_1');
+  assert.equal(moveByDelta('BLOG_1', -1, 0), 'BLOG_1');
+  assert.equal(moveByDelta('BLOG_1', 1, 0), 'BLOG_1');
+  assert.equal(moveByDelta('BLOG_1', 0, -1), 'E');
+  assert.equal(getPanelAtCoord(1, 3), 'BLOG_1');
+  assert.equal(getPanelAtCoord(0, 3), null);
+  assert.equal(getPanelAtCoord(2, 3), null);
   assert.equal(getPanelAtCoord(-1, 0), null);
   assert.equal(getPanelAtCoord(3, 2), null);
 });
