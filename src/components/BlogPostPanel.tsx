@@ -1,5 +1,6 @@
 import React from 'react';
 import { ArrowLeft } from 'lucide-react';
+import { soundEngine } from '../utils/soundEngine';
 
 interface BlogPostPanelProps {
   onReturnToCreative?: () => void;
@@ -28,7 +29,10 @@ export const BlogPostPanel: React.FC<BlogPostPanelProps> = ({ onReturnToCreative
           {onReturnToCreative && (
             <button
               type="button"
-              onClick={onReturnToCreative}
+              onClick={() => {
+                soundEngine.playPop();
+                onReturnToCreative();
+              }}
               data-no-drag
               className="inline-flex items-center gap-2 px-4 py-2 border border-[#EAE6DF]/25 bg-black text-[#EAE6DF]/80 font-josefin-slab text-base sm:text-lg tracking-wide hover:text-[#EAE6DF] hover:border-[#EAE6DF]/65 hover:bg-[#EAE6DF]/[0.04] transition-colors cursor-pointer whitespace-nowrap focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#EAE6DF]"
             >

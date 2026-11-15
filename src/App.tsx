@@ -3,6 +3,7 @@ import {
   PanelId,
   LATEST_BLOG_PANEL_ID,
   getCoordForPanel,
+  getMultiSlideTransitionSteps,
   moveByDelta,
   resolveSwipeDelta,
 } from './utils/gridLogic';
@@ -21,6 +22,7 @@ export default function App() {
   const [activePanel, setActivePanel] = useState<PanelId>('C');
   const [showSecretSister, setShowSecretSister] = useState<boolean>(false);
   const [showMoreJulia, setShowMoreJulia] = useState<boolean>(false);
+  const [reopenJuliaCount, setReopenJuliaCount] = useState<number>(0);
   const [isPanelModalOpen, setIsPanelModalOpen] = useState<boolean>(false);
   const [transitionDurationMs, setTransitionDurationMs] = useState<number>(640);
 
@@ -60,8 +62,23 @@ export default function App() {
 
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const wheelCooldownRef = useRef<number>(0);
+  const transitionTimersRef = useRef<number[]>([]);
 
   const isNavigationLocked = showSecretSister || showMoreJulia || isPanelModalOpen;
+
+  const clearTransitionSoundTimers = useCallback(() => {
+    for (const id of transitionTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    transitionTimersRef.current = [];
+  }, []);
+
+  useEffect(() => {
+    return () => clearTransitionSoundTimers();
+  }, [clearTransitionSoundTimers]);
+
+  const activePanelRef = useRef<PanelId>('C');
+  activePanelRef.current = activePanel;
 
   const ensureAudioAwake = useCallback(() => {
     if (!audioStarted) {
@@ -73,23 +90,36 @@ export default function App() {
   const navigateToPanel = useCallback(
     (target: PanelId) => {
       ensureAudioAwake();
-      setActivePanel((prev) => {
-        if (prev !== target) {
-          const prevCoord = getCoordForPanel(prev);
-          const nextCoord = getCoordForPanel(target);
-          const distance = Math.abs(nextCoord.col - prevCoord.col) + Math.abs(nextCoord.row - prevCoord.row);
-          setTransitionDurationMs(distance > 1 ? 1300 : 640);
+      const prev = activePanelRef.current;
+      if (prev === target) return;
 
-          soundEngine.playPanelTransition(target);
-          setVisitCounts((counts) => ({
-            ...counts,
-            [target]: (counts[target] || 0) + 1,
-          }));
+      const prevCoord = getCoordForPanel(prev);
+      const nextCoord = getCoordForPanel(target);
+      const distance = Math.abs(nextCoord.col - prevCoord.col) + Math.abs(nextCoord.row - prevCoord.row);
+      const duration = distance > 1 ? 950 : 640;
+      setTransitionDurationMs(duration);
+
+      clearTransitionSoundTimers();
+      const soundSteps = getMultiSlideTransitionSteps(prev, target, duration);
+      for (const step of soundSteps) {
+        if (step.delayMs <= 0) {
+          soundEngine.playPanelTransition(step.panel);
+        } else {
+          const tid = window.setTimeout(() => {
+            soundEngine.playPanelTransition(step.panel);
+          }, step.delayMs);
+          transitionTimersRef.current.push(tid);
         }
-        return target;
-      });
+      }
+
+      setVisitCounts((counts) => ({
+        ...counts,
+        [target]: (counts[target] || 0) + 1,
+      }));
+      activePanelRef.current = target;
+      setActivePanel(target);
     },
-    [ensureAudioAwake]
+    [clearTransitionSoundTimers, ensureAudioAwake]
   );
 
   const handleOpenSecretSister = useCallback(() => {
@@ -264,6 +294,7 @@ export default function App() {
             onNavigateToLatestBlog={() => navigateToPanel(LATEST_BLOG_PANEL_ID)}
             onOpenMoreJulia={() => setShowMoreJulia(true)}
             onModalOpenChange={setIsPanelModalOpen}
+            reopenJuliaTrigger={reopenJuliaCount}
           />
         </div>
 
@@ -304,7 +335,14 @@ export default function App() {
       </div>
 
       {showSecretSister && <SecretSisterPanel onReturn={handleCloseSecretSister} />}
-      {showMoreJulia && <MoreJuliaPanel onReturn={() => setShowMoreJulia(false)} />}
+      {showMoreJulia && (
+        <MoreJuliaPanel
+          onReturn={() => {
+            setShowMoreJulia(false);
+            setReopenJuliaCount((c) => c + 1);
+          }}
+        />
+      )}
     </main>
   );
 }

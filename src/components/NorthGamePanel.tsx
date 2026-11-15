@@ -42,7 +42,7 @@ export const NorthGamePanel: React.FC<NorthGamePanelProps> = ({ onModalOpenChang
             a visual novel/dating sim starring the green m&amp;m. currently work in progress. development is slowly moving forward and will release when it&apos;s ready.
           </p>
 
-          <figure className="self-center flex flex-col items-center gap-2 phone-landscape:gap-1 mt-1 phone-landscape:mt-0">
+          <figure className="self-center -translate-x-2 sm:-translate-x-4 md:-translate-x-5 phone-landscape:-translate-x-2 flex flex-col items-center gap-2 phone-landscape:gap-1 mt-1 phone-landscape:mt-0">
             {!imgFailed ? (
               <button
                 type="button"

@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { soundEngine } from '../utils/soundEngine';
 
 interface SecretSisterPanelProps {
   onReturn: () => void;
@@ -40,7 +41,10 @@ export const SecretSisterPanel: React.FC<SecretSisterPanelProps> = ({ onReturn }
         <div className="flex justify-center">
           <button
             type="button"
-            onClick={onReturn}
+            onClick={() => {
+              soundEngine.playPop();
+              onReturn();
+            }}
             data-no-drag
             className="px-6 py-2.5 border border-[#EAE6DF]/30 bg-black text-[#EAE6DF]/85 font-josefin-slab text-lg md:text-xl tracking-wide hover:text-[#EAE6DF] hover:border-[#EAE6DF]/75 hover:bg-[#EAE6DF]/[0.05] transition-colors cursor-pointer whitespace-nowrap focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#EAE6DF]"
           >

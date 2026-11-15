@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { soundEngine } from '../utils/soundEngine';
+import { generateHumanTypingSteps } from '../utils/humanTyping';
 
 interface TypewriterTextProps {
   text: string;
   sentences?: string[];
+  humanTyping?: boolean;
   isActive: boolean;
   visitTrigger: number;
   speedMs?: number;
@@ -15,6 +17,7 @@ interface TypewriterTextProps {
 export const TypewriterText: React.FC<TypewriterTextProps> = ({
   text,
   sentences,
+  humanTyping = false,
   isActive,
   visitTrigger,
   speedMs = 26,
@@ -23,6 +26,11 @@ export const TypewriterText: React.FC<TypewriterTextProps> = ({
   style,
 }) => {
   const [displayedCount, setDisplayedCount] = useState(0);
+  const [humanSlices, setHumanSlices] = useState<string[]>(() =>
+    sentences ? sentences.map(() => '') : []
+  );
+  const [humanActiveIdx, setHumanActiveIdx] = useState(0);
+  const [humanDone, setHumanDone] = useState(false);
 
   const sentenceOffsets = useMemo(() => {
     if (!sentences || sentences.length === 0) return null;
@@ -38,6 +46,54 @@ export const TypewriterText: React.FC<TypewriterTextProps> = ({
   const effectiveLength = sentenceOffsets ? sentenceOffsets.totalLength : text.length;
 
   useEffect(() => {
+    if (humanTyping && sentences && sentences.length > 0) {
+      if (!isActive) {
+        setHumanSlices(sentences.map(() => ''));
+        setHumanActiveIdx(0);
+        setHumanDone(false);
+        return;
+      }
+
+      const empty = sentences.map(() => '');
+      setHumanSlices(empty);
+      setHumanActiveIdx(0);
+      setHumanDone(false);
+
+      const steps = generateHumanTypingSteps(sentences);
+      let cancelled = false;
+      let timerId = 0;
+      const working = [...empty];
+
+      const runStep = (stepIdx: number) => {
+        if (cancelled) return;
+        if (stepIdx >= steps.length) {
+          setHumanDone(true);
+          return;
+        }
+        const step = steps[stepIdx];
+        timerId = window.setTimeout(() => {
+          if (cancelled) return;
+          working[step.sentenceIdx] = step.visibleSlice;
+          setHumanSlices([...working]);
+          setHumanActiveIdx(step.sentenceIdx);
+          if (
+            step.kind !== 'pause' &&
+            (stepIdx % 2 === 0 || step.kind === 'typo' || step.kind === 'backspace')
+          ) {
+            soundEngine.playTypeTick(step.isSpace);
+          }
+          runStep(stepIdx + 1);
+        }, step.delayMs);
+      };
+
+      runStep(0);
+
+      return () => {
+        cancelled = true;
+        window.clearTimeout(timerId);
+      };
+    }
+
     if (!isActive) {
       setDisplayedCount(0);
       return;
@@ -62,13 +118,17 @@ export const TypewriterText: React.FC<TypewriterTextProps> = ({
     }, speedMs);
 
     return () => window.clearInterval(interval);
-  }, [text, sentences, effectiveLength, isActive, visitTrigger, speedMs, charsPerTick]);
+  }, [text, sentences, humanTyping, effectiveLength, isActive, visitTrigger, speedMs, charsPerTick]);
 
-  const isTyping = isActive && displayedCount < effectiveLength;
+  const isTyping = humanTyping
+    ? isActive && !humanDone
+    : isActive && displayedCount < effectiveLength;
 
   if (sentences && sentences.length > 0 && sentenceOffsets) {
     let activeIdx = sentences.length - 1;
-    if (displayedCount < effectiveLength) {
+    if (humanTyping) {
+      activeIdx = humanDone ? sentences.length - 1 : humanActiveIdx;
+    } else if (displayedCount < effectiveLength) {
       activeIdx = sentenceOffsets.offsets.findIndex(
         (start, idx) => displayedCount < start + sentences[idx].length
       );
@@ -84,7 +144,7 @@ export const TypewriterText: React.FC<TypewriterTextProps> = ({
         {sentences.map((sentence, idx) => {
           const start = sentenceOffsets.offsets[idx];
           const localTyped = Math.max(0, Math.min(sentence.length, displayedCount - start));
-          const slice = sentence.slice(0, localTyped);
+          const slice = humanTyping ? (humanSlices[idx] ?? '') : sentence.slice(0, localTyped);
           const showCursor = idx === activeIdx;
 
           return (

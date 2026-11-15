@@ -6,7 +6,7 @@ export const CORNER_CRYPTIC_PARAGRAPHS: Record<'NW' | 'NE' | 'SW' | 'SE', string
 
   NE: Array.from({ length: 8 }, () => SERENITY_PRAYER).join('').trimEnd(),
 
-  SW: `escaping from my own mind was the thing that has let me to enjoy life again. i have been hurt. badly. but. that will not stop. be it others, my body, my being will continue to hurt, and that, i cannot stop. what i do have control over, is how i choose to react to everything. i can choose to let things outside of my control affect me, or i can choose to live my life. however it may be, favorable, unfavorable, i don't care anymore.`,
+  SW: `escaping from my own mind was the thing that has let me to enjoy life again. i have been hurt. badly. but. that will not stop. be it by others, or by my own body, my being will continue to hurt, and that, i cannot stop. what i do have control over, is how i choose to react to everything. i can choose to let things outside of my control affect me, or i can choose to live my life. however it may be, favorable, unfavorable, i don't care anymore.`,
 
   SE: `this girl i met at karaoke is strikingly similar to me. she even has the same affliction as me. i fell in love with her immediately. although i am pretty sure that doesn't go both ways. but she just makes me so happy. it's like seeing a fully realised version of me. i don't want to interfere too much with her life out of respect. she might be an actual goddess though. haven't gone to see her in a while. i don't see a point in chasing after someone endlessly, there is other stuff in my life now`,
 };

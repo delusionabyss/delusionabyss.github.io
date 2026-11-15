@@ -258,3 +258,54 @@ export function isAbyssUnlocked(
   const cardinalVisited = (['N', 'E', 'S', 'W'] as PanelId[]).every((p) => visitedPanels.includes(p));
   return allCornersAttuned && cardinalVisited;
 }
+
+export interface TransitionSoundStep {
+  panel: PanelId;
+  delayMs: number;
+}
+
+/**
+ * Computes ordered intermediate + destination panel steps and staggered timestamps
+ * when navigating across 1 or more slides (e.g. W -> C -> E -> BLOG_1 = 3 slides).
+ */
+export function getMultiSlideTransitionSteps(
+  from: PanelId,
+  to: PanelId,
+  durationMs: number
+): TransitionSoundStep[] {
+  if (from === to) return [];
+
+  const start = getCoordForPanel(from);
+  const end = getCoordForPanel(to);
+  const panels: PanelId[] = [];
+
+  let curRow: number = start.row;
+  let curCol: number = start.col;
+
+  while (curCol !== end.col) {
+    curCol += curCol < end.col ? 1 : -1;
+    const p = getPanelAtCoord(curRow, curCol);
+    if (p) panels.push(p);
+  }
+  while (curRow !== end.row) {
+    curRow += curRow < end.row ? 1 : -1;
+    const p = getPanelAtCoord(curRow, curCol);
+    if (p) panels.push(p);
+  }
+
+  if (panels.length === 0 || panels[panels.length - 1] !== to) {
+    panels.push(to);
+  }
+
+  if (panels.length === 1) {
+    return [{ panel: panels[0], delayMs: 0 }];
+  }
+
+  // Trigger rapid, overlapping panel sounds right as each panel sweeps into view on the ease-out curve
+  const rapidSpanMs = Math.min(270, Math.round(durationMs * 0.28));
+  return panels.map((panel, idx) => ({
+    panel,
+    delayMs: Math.round((idx / panels.length) * rapidSpanMs),
+  }));
+}
+

@@ -7,6 +7,7 @@ import {
   resolveSwipeDelta,
   computeDiagonalFadeDelay,
   getDiagonalSlideVector,
+  getMultiSlideTransitionSteps,
   isAbyssUnlocked,
 } from './gridLogic';
 
@@ -101,3 +102,22 @@ test('Abyss secret unlock condition checks cardinal visits and corner attunement
     true
   );
 });
+
+test('getMultiSlideTransitionSteps emits one step per slide traversed in rapid succession between W and BLOG_1', () => {
+  const forward = getMultiSlideTransitionSteps('W', 'BLOG_1', 950);
+  assert.deepEqual(
+    forward.map((s) => s.panel),
+    ['C', 'E', 'BLOG_1']
+  );
+  assert.equal(forward[0].delayMs, 0);
+  assert.ok(forward[1].delayMs > 0 && forward[2].delayMs > forward[1].delayMs);
+  assert.ok(forward[2].delayMs <= 250, `Expected rapid overlapping cadence, got ${forward[2].delayMs}ms`);
+
+  const backward = getMultiSlideTransitionSteps('BLOG_1', 'W', 950);
+  assert.deepEqual(
+    backward.map((s) => s.panel),
+    ['E', 'C', 'W']
+  );
+  assert.equal(backward.length, 3);
+});
+

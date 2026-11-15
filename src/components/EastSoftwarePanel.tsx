@@ -14,30 +14,25 @@ export const EastSoftwarePanel: React.FC = () => {
           </h2>
         </div>
 
-        <div className="my-auto max-w-2xl">
+        <div className="my-auto self-center mx-auto w-full max-w-lg">
           <a
             href="https://joisubtitles.ai.studio"
             target="_blank"
             rel="noopener noreferrer"
             data-no-drag
-            className="group block border border-[#EAE6DF]/25 bg-[#070706] p-6 md:p-8 transition-colors hover:border-[#EAE6DF]/70 hover:bg-[#EAE6DF]/[0.04] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#EAE6DF]"
+            className="group block border border-[#EAE6DF]/25 bg-[#070706] p-5 md:p-7 transition-colors hover:border-[#EAE6DF]/70 hover:bg-[#EAE6DF]/[0.04] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#EAE6DF]"
           >
             <div className="flex items-center justify-between gap-4">
-              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <span className="font-redaction-35 text-2xl md:text-4xl text-[#EAE6DF] font-normal tracking-tight">
-                  JOI Subtitles
-                </span>
-                <span className="font-josefin-slab font-light text-base md:text-lg text-[#EAE6DF]/65 group-hover:text-[#EAE6DF]/90 transition-colors">
-                  joisubtitles.ai.studio
-                </span>
-              </div>
+              <span className="font-redaction-35 text-xl sm:text-2xl md:text-3xl text-[#EAE6DF] font-normal tracking-tight">
+                JOI Subtitles
+              </span>
               <ExternalLink
-                className="w-5 h-5 shrink-0 text-[#EAE6DF]/55 group-hover:text-[#EAE6DF] transition-colors"
+                className="w-4 h-4 md:w-5 md:h-5 shrink-0 text-[#EAE6DF]/55 group-hover:text-[#EAE6DF] transition-colors"
                 aria-hidden="true"
               />
             </div>
 
-            <p className="mt-4 font-josefin-slab font-light text-2xl sm:text-[1.75rem] md:text-[1.95rem] text-[#EAE6DF]/90 leading-[1.55] tracking-wide">
+            <p className="mt-3 font-josefin-slab font-light text-lg sm:text-xl md:text-[1.4rem] text-[#EAE6DF]/90 leading-[1.5] tracking-wide">
               english speech to romanian text caption utility
             </p>
           </a>

@@ -152,6 +152,7 @@ export const CornerCrypticPanel: React.FC<CornerCrypticPanelProps> = ({
         <TypewriterText
           text={renderedText}
           sentences={isSpacedPanel ? sentences : undefined}
+          humanTyping={isSpacedPanel}
           isActive={isActive}
           visitTrigger={visitCount}
           speedMs={panelId === 'NE' ? 18 : 26}

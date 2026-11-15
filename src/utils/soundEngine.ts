@@ -419,6 +419,36 @@ class AbyssSoundEngine {
       // Ignore
     }
   }
+
+  /**
+   * Faint, soft organic pop sound when pressing buttons in creative endeavors or return buttons
+   */
+  public playPop(): void {
+    if (this.isMuted) return;
+    if (!this.isStarted) this.init();
+    if (!this.ctx || !this.masterGain) return;
+
+    try {
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(420, now);
+      osc.frequency.exponentialRampToValueAtTime(155, now + 0.042);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.12, now + 0.005);
+      gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.052);
+
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + 0.058);
+    } catch {
+      // Ignore
+    }
+  }
 }
 
 export const soundEngine = new AbyssSoundEngine();
