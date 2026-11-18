@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState, useCallback } from 'react';
 import {
   PanelId,
   LATEST_BLOG_PANEL_ID,
@@ -18,10 +18,15 @@ import { BlogPostPanel } from './components/BlogPostPanel';
 import { SecretSisterPanel } from './components/SecretSisterPanel';
 import { MoreJuliaPanel } from './components/MoreJuliaPanel';
 
+const PresentationMode = lazy(() =>
+  import('./components/PresentationMode').then((m) => ({ default: m.PresentationMode }))
+);
+
 export default function App() {
   const [activePanel, setActivePanel] = useState<PanelId>('C');
   const [showSecretSister, setShowSecretSister] = useState<boolean>(false);
   const [showMoreJulia, setShowMoreJulia] = useState<boolean>(false);
+  const [showPresentation, setShowPresentation] = useState<boolean>(false);
   const [reopenJuliaCount, setReopenJuliaCount] = useState<number>(0);
   const [isPanelModalOpen, setIsPanelModalOpen] = useState<boolean>(false);
   const [transitionDurationMs, setTransitionDurationMs] = useState<number>(640);
@@ -64,7 +69,8 @@ export default function App() {
   const wheelCooldownRef = useRef<number>(0);
   const transitionTimersRef = useRef<number[]>([]);
 
-  const isNavigationLocked = showSecretSister || showMoreJulia || isPanelModalOpen;
+  const isNavigationLocked =
+    showSecretSister || showMoreJulia || showPresentation || isPanelModalOpen;
 
   const clearTransitionSoundTimers = useCallback(() => {
     for (const id of transitionTimersRef.current) {
@@ -224,8 +230,8 @@ export default function App() {
 
   // Trackpad / Wheel 2D swipe support anywhere
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    ensureAudioAwake();
     if (isNavigationLocked) return;
+    ensureAudioAwake();
 
     const now = performance.now();
     if (now - wheelCooldownRef.current < 520) return;
@@ -293,6 +299,7 @@ export default function App() {
           <WestCreativePanel
             onNavigateToLatestBlog={() => navigateToPanel(LATEST_BLOG_PANEL_ID)}
             onOpenMoreJulia={() => setShowMoreJulia(true)}
+            onOpenPresentation={() => setShowPresentation(true)}
             onModalOpenChange={setIsPanelModalOpen}
             reopenJuliaTrigger={reopenJuliaCount}
           />
@@ -342,6 +349,18 @@ export default function App() {
             setReopenJuliaCount((c) => c + 1);
           }}
         />
+      )}
+      {showPresentation && (
+        <Suspense fallback={<div className="fixed inset-0 z-50 bg-[#010502]" aria-busy="true" />}>
+          <PresentationMode
+            onReturnToAbyss={() => {
+              setShowPresentation(false);
+              clearTransitionSoundTimers();
+              activePanelRef.current = 'C';
+              setActivePanel('C');
+            }}
+          />
+        </Suspense>
       )}
     </main>
   );

@@ -117,4 +117,108 @@
   animation: slide-from-left 260ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+video::cue {
+  background-color: rgba(0, 0, 0, 0.78);
+  color: #f5f2eb;
+  font-family: 'Josefin Slab', Georgia, serif;
+  font-size: clamp(1rem, 2.2vw, 1.35rem);
+  line-height: 1.4;
+}
+
+@keyframes matrix-veil-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes matrix-card-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes matrix-exit {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.035);
+  }
+}
+
+@keyframes presentation-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes abyss-button-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes abyss-curtain-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-matrix-veil-in {
+  animation: matrix-veil-in 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-matrix-card-in {
+  animation: matrix-card-in 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-matrix-exit {
+  animation: matrix-exit 420ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.animate-presentation-enter {
+  animation: presentation-enter 560ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-abyss-button-in {
+  animation: abyss-button-in 550ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-abyss-curtain-in {
+  animation: abyss-curtain-in 420ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-matrix-veil-in,
+  .animate-matrix-card-in,
+  .animate-matrix-exit,
+  .animate-presentation-enter,
+  .animate-abyss-button-in,
+  .animate-abyss-curtain-in {
+    animation-duration: 1ms !important;
+  }
+}
 

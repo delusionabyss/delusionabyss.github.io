@@ -13,11 +13,12 @@ import {
 interface WestCreativePanelProps {
   onNavigateToLatestBlog: () => void;
   onOpenMoreJulia: () => void;
+  onOpenPresentation: () => void;
   onModalOpenChange?: (isOpen: boolean) => void;
   reopenJuliaTrigger?: number;
 }
 
-type CreativeModal = 'julia' | 'presentation' | null;
+type CreativeModal = 'julia' | null;
 
 const TOMCAT_PLAYLIST_URL =
   'https://www.youtube.com/playlist?list=PLok698dKQ_Hj10eKx73qPJRktkB1r8SN5';
@@ -28,6 +29,7 @@ const UNIFORM_BUTTON_CLASS =
 export const WestCreativePanel: React.FC<WestCreativePanelProps> = ({
   onNavigateToLatestBlog,
   onOpenMoreJulia,
+  onOpenPresentation,
   onModalOpenChange,
   reopenJuliaTrigger = 0,
 }) => {
@@ -407,7 +409,8 @@ export const WestCreativePanel: React.FC<WestCreativePanelProps> = ({
             type="button"
             onClick={() => {
               soundEngine.playPop();
-              setActiveModal('presentation');
+              setActiveModal(null);
+              onOpenPresentation();
             }}
             data-no-drag
             className={`${UNIFORM_BUTTON_CLASS} justify-center text-center`}
@@ -544,49 +547,6 @@ export const WestCreativePanel: React.FC<WestCreativePanelProps> = ({
         </div>
       )}
 
-      {/* Modal: Limited Time Presentation */}
-      {activeModal === 'presentation' && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="a special presentation"
-          data-no-drag
-          onClick={() => setActiveModal(null)}
-          className="absolute inset-0 z-40 bg-black/90 flex items-center justify-center p-6 md:p-10"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xl border border-[#EAE6DF]/25 bg-[#070706] p-6 md:p-10 flex flex-col gap-5"
-          >
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <div className="font-josefin-slab font-light text-base text-[#EAE6DF]/70">
-                  available for a limited time
-                </div>
-                <h3 className="mt-1 font-redaction-35 text-2xl md:text-4xl text-[#EAE6DF] font-normal tracking-tight">
-                  a special presentation
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playPop();
-                  setActiveModal(null);
-                }}
-                aria-label="Close presentation notice"
-                data-no-drag
-                className="p-2 border border-[#EAE6DF]/20 text-[#EAE6DF]/70 hover:text-[#EAE6DF] hover:border-[#EAE6DF]/60 transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <p className="font-josefin-slab font-light text-2xl sm:text-[1.7rem] text-[#EAE6DF]/90 leading-[1.55] tracking-wide">
-              this transmission is being prepared. check back soon.
-            </p>
-          </div>
-        </div>
-      )}
     </section>
   );
 };

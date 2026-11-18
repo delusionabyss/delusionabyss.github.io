@@ -10,7 +10,12 @@ class AbyssSoundEngine {
   private subOsc: OscillatorNode | null = null;
   private lfo: OscillatorNode | null = null;
   private isMuted: boolean = false;
+  private externalMuted: boolean = false;
   private isStarted: boolean = false;
+
+  private get effectiveMuted(): boolean {
+    return this.isMuted || this.externalMuted;
+  }
 
   public init(): boolean {
     if (typeof window === 'undefined') return false;
@@ -27,7 +32,7 @@ class AbyssSoundEngine {
 
       this.ctx = new AudioCtx();
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.isMuted ? 0 : 0.35;
+      this.masterGain.gain.value = this.effectiveMuted ? 0 : 0.35;
       this.masterGain.connect(this.ctx.destination);
 
       // Ambient eerie drone chain
@@ -87,16 +92,25 @@ class AbyssSoundEngine {
     }
   }
 
-  public setMuted(muted: boolean): void {
-    this.isMuted = muted;
-    if (!muted && !this.isStarted) {
-      this.init();
-    }
+  private syncMasterGain(rampSec = 0.08): void {
     if (this.ctx && this.masterGain) {
       const now = this.ctx.currentTime;
       this.masterGain.gain.cancelScheduledValues(now);
-      this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.35, now, 0.08);
+      this.masterGain.gain.setTargetAtTime(this.effectiveMuted ? 0 : 0.35, now, rampSec);
     }
+  }
+
+  public setMuted(muted: boolean): void {
+    this.isMuted = muted;
+    if (!muted && !this.externalMuted && !this.isStarted) {
+      this.init();
+    }
+    this.syncMasterGain(0.08);
+  }
+
+  public setExternalMute(muted: boolean): void {
+    this.externalMuted = muted;
+    this.syncMasterGain(0.05);
   }
 
   public getMuted(): boolean {
@@ -104,7 +118,7 @@ class AbyssSoundEngine {
   }
 
   public isActive(): boolean {
-    return this.isStarted && !this.isMuted;
+    return this.isStarted && !this.effectiveMuted;
   }
 
   /**
@@ -137,7 +151,7 @@ class AbyssSoundEngine {
    * Intimate, close-mic'd ASMR heavy archival paper page flip sound when transitioning between panels
    */
   public playPanelTransition(targetPanel: PanelId): void {
-    if (this.isMuted) return;
+    if (this.effectiveMuted) return;
     if (!this.isStarted) {
       this.init();
     }
@@ -275,7 +289,7 @@ class AbyssSoundEngine {
    * 3. Escapement gear pawl & spring return click (~22ms after strike)
    */
   public playTypeTick(isSpace = false): void {
-    if (this.isMuted || !this.isStarted || !this.ctx || !this.masterGain) return;
+    if (this.effectiveMuted || !this.isStarted || !this.ctx || !this.masterGain) return;
     try {
       const now = this.ctx.currentTime;
       const sampleRate = this.ctx.sampleRate;
@@ -392,7 +406,7 @@ class AbyssSoundEngine {
    * Ethereal harmonic chord when discovering a hidden sigil or game echo
    */
   public playSecretChime(weight: 'light' | 'heavy' = 'light'): void {
-    if (this.isMuted) return;
+    if (this.effectiveMuted) return;
     if (!this.isStarted) this.init();
     if (!this.ctx || !this.masterGain) return;
 
@@ -424,7 +438,7 @@ class AbyssSoundEngine {
    * Faint, soft organic pop sound when pressing buttons in creative endeavors or return buttons
    */
   public playPop(): void {
-    if (this.isMuted) return;
+    if (this.effectiveMuted) return;
     if (!this.isStarted) this.init();
     if (!this.ctx || !this.masterGain) return;
 
