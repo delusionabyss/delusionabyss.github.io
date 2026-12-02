@@ -1,4 +1,4 @@
-export type PresentationSectionTheme = 'green' | 'orange' | 'red' | 'magenta';
+export type PresentationSectionTheme = 'green' | 'orange' | 'red' | 'ivory' | 'magenta';
 
 export interface PresentationPalette {
   theme: PresentationSectionTheme;
@@ -10,8 +10,14 @@ export interface PresentationPalette {
   controlTextHex: string;
 }
 
-export const TOTAL_PRESENTATION_SLIDES = 12;
-export const VIDEO_SLIDE_INDICES = [2, 5, 8, 11] as const; // 1-based slides: 3, 6, 9, 12
+export const TOTAL_PRESENTATION_SLIDES = 18;
+export const INTRO_PRESENTATION_SLIDE_INDEX = 0;
+export const HONORABLE_MENTIONS_SLIDE_INDEX = 13; // 1-based slide 14
+export const RELATE_SLIDE_INDEX = 14; // 1-based slide 15
+export const PURPLE_ONE_SLIDE_INDEX = 15; // 1-based slide 16 (anchor for 5 downward panels)
+export const PURPLE_TWO_SLIDE_INDEX = 16; // 1-based slide 17
+export const DOWNWARD_PURPLE_SLIDES_COUNT = 5;
+export const VIDEO_SLIDE_INDICES = [4, 8, 12, 17] as const; // 1-based slides: 5, 9, 13, 18
 export const FINAL_PRESENTATION_SLIDE_INDEX = TOTAL_PRESENTATION_SLIDES - 1;
 export const END_RETURN_DELAY_MS = 5000;
 
@@ -43,6 +49,15 @@ export const PRESENTATION_PALETTES: Record<PresentationSectionTheme, Presentatio
     controlBgHex: 'rgba(40, 14, 16, 0.78)',
     controlTextHex: '#F8F2EC',
   },
+  ivory: {
+    theme: 'ivory',
+    backgroundHex: '#F3EEE1',
+    textHex: '#171512',
+    mutedTextHex: '#4B443B',
+    borderHex: 'rgba(23, 21, 18, 0.24)',
+    controlBgHex: 'rgba(23, 21, 18, 0.88)',
+    controlTextHex: '#F3EEE1',
+  },
   magenta: {
     theme: 'magenta',
     backgroundHex: '#46225E',
@@ -64,8 +79,99 @@ export const FINAL_ABYSS_PALETTE: PresentationPalette = {
   controlTextHex: '#EAE6DF',
 };
 
+export const DOWNWARD_PURPLE_PALETTES: readonly PresentationPalette[] = [
+  {
+    // Downward 1: neonK — deep cyberpunk rain-slick navy-slate
+    theme: 'magenta',
+    backgroundHex: '#15202B',
+    textHex: '#E6F1FA',
+    mutedTextHex: '#B6D0E6',
+    borderHex: 'rgba(230, 241, 250, 0.28)',
+    controlBgHex: 'rgba(13, 21, 30, 0.84)',
+    controlTextHex: '#E6F1FA',
+  },
+  {
+    // Downward 2: techJOI — warm tungsten CRT amber shadow
+    theme: 'magenta',
+    backgroundHex: '#33270F',
+    textHex: '#F9EED7',
+    mutedTextHex: '#E2CEAA',
+    borderHex: 'rgba(249, 238, 215, 0.28)',
+    controlBgHex: 'rgba(30, 22, 8, 0.84)',
+    controlTextHex: '#F9EED7',
+  },
+  {
+    // Downward 3: junkyard — overcast concrete & rusted iron slate
+    theme: 'magenta',
+    backgroundHex: '#4E4A43',
+    textHex: '#F5F2EB',
+    mutedTextHex: '#DDD7CC',
+    borderHex: 'rgba(245, 242, 235, 0.28)',
+    controlBgHex: 'rgba(42, 39, 35, 0.84)',
+    controlTextHex: '#F5F2EB',
+  },
+  {
+    // Downward 4: desert — Las Vegas radiation burnt amber haze
+    theme: 'magenta',
+    backgroundHex: '#6E3A16',
+    textHex: '#FFF2E4',
+    mutedTextHex: '#F0D3B8',
+    borderHex: 'rgba(255, 242, 228, 0.30)',
+    controlBgHex: 'rgba(62, 31, 10, 0.84)',
+    controlTextHex: '#FFF2E4',
+  },
+  {
+    // Downward 5: tree — cold overcast farm olive-slate
+    theme: 'magenta',
+    backgroundHex: '#4F5549',
+    textHex: '#F3F6EE',
+    mutedTextHex: '#D5DCCE',
+    borderHex: 'rgba(243, 246, 238, 0.28)',
+    controlBgHex: 'rgba(42, 46, 39, 0.84)',
+    controlTextHex: '#F3F6EE',
+  },
+] as const;
+
 export function clampPresentationSlideIndex(index: number): number {
   return Math.max(0, Math.min(FINAL_PRESENTATION_SLIDE_INDEX, Math.round(index)));
+}
+
+export function clampVerticalDepth(colIndex: number, depth: number): number {
+  if (clampPresentationSlideIndex(colIndex) !== PURPLE_ONE_SLIDE_INDEX) {
+    return 0;
+  }
+  return Math.max(0, Math.min(DOWNWARD_PURPLE_SLIDES_COUNT, Math.round(depth)));
+}
+
+export function movePresentationCoord(
+  colIndex: number,
+  verticalDepth: number,
+  dRow: number,
+  dCol: number
+): { activeIndex: number; verticalDepth: number } {
+  const safeCol = clampPresentationSlideIndex(colIndex);
+  const safeRow = clampVerticalDepth(safeCol, verticalDepth);
+
+  if (dRow !== 0 && safeCol === PURPLE_ONE_SLIDE_INDEX) {
+    return {
+      activeIndex: safeCol,
+      verticalDepth: clampVerticalDepth(safeCol, safeRow + dRow),
+    };
+  }
+
+  if (dCol !== 0 && safeRow === 0) {
+    const nextCol = clampPresentationSlideIndex(safeCol + dCol);
+    return {
+      activeIndex: nextCol,
+      verticalDepth: 0,
+    };
+  }
+
+  return { activeIndex: safeCol, verticalDepth: safeRow };
+}
+
+export function isIntroSlideIndex(index: number): boolean {
+  return clampPresentationSlideIndex(index) === INTRO_PRESENTATION_SLIDE_INDEX;
 }
 
 export function isVideoSlideIndex(index: number): boolean {
@@ -74,34 +180,213 @@ export function isVideoSlideIndex(index: number): boolean {
 
 export function getThemeForSlideIndex(index: number): PresentationSectionTheme {
   const clamped = clampPresentationSlideIndex(index);
-  if (clamped <= 2) return 'green';
-  if (clamped <= 5) return 'orange';
-  if (clamped <= 8) return 'red';
+  if (clamped <= 4) return 'green';
+  if (clamped <= 8) return 'orange';
+  if (clamped <= 12) return 'red';
+  if (clamped <= 14) return 'ivory';
   return 'magenta';
 }
 
 export function getPaletteForSlideIndex(index: number): PresentationPalette {
   const clamped = clampPresentationSlideIndex(index);
-  if (clamped === FINAL_PRESENTATION_SLIDE_INDEX) {
+  if (
+    clamped === INTRO_PRESENTATION_SLIDE_INDEX ||
+    clamped === FINAL_PRESENTATION_SLIDE_INDEX
+  ) {
     return FINAL_ABYSS_PALETTE;
   }
   return PRESENTATION_PALETTES[getThemeForSlideIndex(clamped)];
 }
 
 /**
- * Only text slides (1, 2, 4, 5, 7, 8, 10, 11) play section background music;
- * video slides (3, 6, 9, 12) automatically silence background music.
+ * Returns the full-screen backdrop palette for a 2D presentation coordinate:
+ * pure #000000 black for intro and video slides, image-matched seamless palettes
+ * for the 5 downward panels under Purple Slide 1, and section palettes otherwise.
  */
-export function shouldPlayPresentationMusic(index: number): boolean {
-  return !isVideoSlideIndex(index);
+export function getBackdropPaletteForSlideIndex(
+  index: number,
+  verticalDepth = 0
+): PresentationPalette {
+  const clamped = clampPresentationSlideIndex(index);
+  const safeRow = clampVerticalDepth(clamped, verticalDepth);
+  if (clamped === PURPLE_ONE_SLIDE_INDEX && safeRow > 0) {
+    return DOWNWARD_PURPLE_PALETTES[safeRow - 1] ?? PRESENTATION_PALETTES.magenta;
+  }
+  if (isIntroSlideIndex(clamped) || isVideoSlideIndex(clamped)) {
+    return FINAL_ABYSS_PALETTE;
+  }
+  return PRESENTATION_PALETTES[getThemeForSlideIndex(clamped)];
+}
+
+function parseColorChannels(color: string): [number, number, number, number] {
+  const trimmed = color.trim();
+  if (trimmed.startsWith('#')) {
+    const clean = trimmed.slice(1);
+    const full =
+      clean.length === 3
+        ? clean
+            .split('')
+            .map((c) => c + c)
+            .join('')
+        : clean;
+    const r = parseInt(full.slice(0, 2), 16) || 0;
+    const g = parseInt(full.slice(2, 4), 16) || 0;
+    const b = parseInt(full.slice(4, 6), 16) || 0;
+    return [r, g, b, 1];
+  }
+  const rgbaMatch =
+    /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i.exec(
+      trimmed
+    );
+  if (rgbaMatch) {
+    return [
+      Number(rgbaMatch[1]) || 0,
+      Number(rgbaMatch[2]) || 0,
+      Number(rgbaMatch[3]) || 0,
+      rgbaMatch[4] !== undefined ? Number(rgbaMatch[4]) : 1,
+    ];
+  }
+  return [0, 0, 0, 1];
+}
+
+export function interpolateHexColor(hexA: string, hexB: string, t: number): string {
+  const clampedT = Math.max(0, Math.min(1, t));
+  const [r1, g1, b1] = parseColorChannels(hexA);
+  const [r2, g2, b2] = parseColorChannels(hexB);
+  const r = Math.round(r1 + (r2 - r1) * clampedT);
+  const g = Math.round(g1 + (g2 - g1) * clampedT);
+  const b = Math.round(b1 + (b2 - b1) * clampedT);
+  return `#${[r, g, b]
+    .map((v) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0'))
+    .join('')
+    .toUpperCase()}`;
+}
+
+export function interpolateCssColor(colorA: string, colorB: string, t: number): string {
+  const clampedT = Math.max(0, Math.min(1, t));
+  const [r1, g1, b1, a1] = parseColorChannels(colorA);
+  const [r2, g2, b2, a2] = parseColorChannels(colorB);
+  const r = Math.round(r1 + (r2 - r1) * clampedT);
+  const g = Math.round(g1 + (g2 - g1) * clampedT);
+  const b = Math.round(b1 + (b2 - b1) * clampedT);
+  const a = Number((a1 + (a2 - a1) * clampedT).toFixed(3));
+  return `rgba(${r}, ${g}, ${b}, ${a})`;
+}
+
+export function interpolatePalettes(
+  basePalette: PresentationPalette,
+  targetPalette: PresentationPalette,
+  progress: number
+): PresentationPalette {
+  const clamped = Math.max(0, Math.min(1, progress));
+  return {
+    theme: clamped >= 0.5 ? targetPalette.theme : basePalette.theme,
+    backgroundHex: interpolateHexColor(
+      basePalette.backgroundHex,
+      targetPalette.backgroundHex,
+      clamped
+    ),
+    textHex: interpolateHexColor(basePalette.textHex, targetPalette.textHex, clamped),
+    mutedTextHex: interpolateHexColor(
+      basePalette.mutedTextHex,
+      targetPalette.mutedTextHex,
+      clamped
+    ),
+    borderHex: interpolateCssColor(basePalette.borderHex, targetPalette.borderHex, clamped),
+    controlBgHex: interpolateCssColor(
+      basePalette.controlBgHex,
+      targetPalette.controlBgHex,
+      clamped
+    ),
+    controlTextHex: interpolateHexColor(
+      basePalette.controlTextHex,
+      targetPalette.controlTextHex,
+      clamped
+    ),
+  };
 }
 
 /**
- * Arrow buttons are shown only on text slides and omitted from full-screen
- * video panels (3, 6, 9, 12) so videos play cleanly without overlaid arrows.
+ * Dynamically interpolates the active backdrop palette during horizontal or vertical
+ * drag gestures so background, ink, and border colors morph seamlessly as the user pulls
+ * toward any adjacent slide (including between Purple Slide 1 and its 5 downward panels).
  */
-export function shouldShowPresentationArrows(index: number): boolean {
-  return !isVideoSlideIndex(index);
+export function getInterpolatedPaletteForDrag(
+  activeIndex: number,
+  dragOffsetPx: number,
+  viewportWidth: number,
+  verticalDepth = 0,
+  dragOffsetYPx = 0,
+  viewportHeight = 900
+): PresentationPalette {
+  const safeCol = clampPresentationSlideIndex(activeIndex);
+  const safeRow = clampVerticalDepth(safeCol, verticalDepth);
+  const basePalette = getBackdropPaletteForSlideIndex(safeCol, safeRow);
+
+  if (
+    safeCol === PURPLE_ONE_SLIDE_INDEX &&
+    Math.abs(dragOffsetYPx) >= Math.abs(dragOffsetPx) &&
+    Math.abs(dragOffsetYPx) >= 1 &&
+    viewportHeight > 0
+  ) {
+    const neighborRow = clampVerticalDepth(
+      safeCol,
+      safeRow + (dragOffsetYPx < 0 ? 1 : -1)
+    );
+    if (neighborRow === safeRow) {
+      return basePalette;
+    }
+    const targetPalette = getBackdropPaletteForSlideIndex(safeCol, neighborRow);
+    const progress = Math.max(0, Math.min(1, Math.abs(dragOffsetYPx) / (viewportHeight * 0.55)));
+    return interpolatePalettes(basePalette, targetPalette, progress);
+  }
+
+  if (safeRow !== 0 || Math.abs(dragOffsetPx) < 1 || viewportWidth <= 0) {
+    return basePalette;
+  }
+
+  const neighborIndex = clampPresentationSlideIndex(
+    safeCol + (dragOffsetPx < 0 ? 1 : -1)
+  );
+  if (neighborIndex === safeCol) {
+    return basePalette;
+  }
+
+  const targetPalette = getBackdropPaletteForSlideIndex(neighborIndex, 0);
+  const progress = Math.max(0, Math.min(1, Math.abs(dragOffsetPx) / (viewportWidth * 0.55)));
+  return interpolatePalettes(basePalette, targetPalette, progress);
+}
+
+/**
+ * Only colored text slides (indices 1, 2, 4, 5, 7, 8, 10, 11) play section
+ * background music; the pure black opening slide and video slides silence it.
+ */
+export function shouldPlayPresentationMusic(index: number): boolean {
+  return !isIntroSlideIndex(index) && !isVideoSlideIndex(index);
+}
+
+/**
+ * On-screen navigation arrows are omitted from every slide so navigation stays
+ * purely gesture, wheel, and keyboard driven.
+ */
+export function shouldShowPresentationArrows(_index: number): boolean {
+  return false;
+}
+
+export function isVideoPauseToggleKey(key: string, hasModifier = false): boolean {
+  if (hasModifier) return false;
+  return key.toLowerCase() === 'k';
+}
+
+export function nextVideoPauseStateForKey(
+  key: string,
+  slideIndex: number,
+  currentlyPaused: boolean,
+  hasModifier = false
+): boolean {
+  if (!isVideoSlideIndex(slideIndex)) return false;
+  if (!isVideoPauseToggleKey(key, hasModifier)) return currentlyPaused;
+  return !currentlyPaused;
 }
 
 /**
@@ -209,11 +494,14 @@ export function computeHexContrastRatio(hexA: string, hexB: string): number {
 
 export const TARGET_PRESENTATION_TRACK_LUFS = -17.1;
 export const BASE_PRESENTATION_MUSIC_VOLUME = 1.0;
+export const MAX_NORMALIZED_TRACK_GAIN = 2.0;
+export const MAX_EFFECTIVE_AUDIO_GAIN = 4.0;
+export const MUSIC_FADE_IN_DURATION_MS = 2500;
 
 /**
  * Converts a track's integrated EBU R128 loudness (LUFS) into a normalized
- * linear playback volume [0.02, 1.0] so all section MP3s share an identical
- * loudness aligned with the presentation videos (~ -17 LUFS).
+ * linear playback gain [0.02, 2.0] so all section MP3s (including quieter tracks
+ * below -17.1 LUFS) share an identical loudness aligned with the presentation videos.
  */
 export function computeNormalizedMusicVolume(
   measuredLufs: number | undefined,
@@ -225,5 +513,47 @@ export function computeNormalizedMusicVolume(
   }
   const deltaDb = targetLufs - measuredLufs;
   const scaled = baseVolume * Math.pow(10, deltaDb / 20);
-  return Math.max(0.02, Math.min(1.0, Number(scaled.toFixed(4))));
+  return Math.max(
+    0.02,
+    Math.min(MAX_NORMALIZED_TRACK_GAIN, Number(scaled.toFixed(4)))
+  );
+}
+
+/**
+ * Smooth perceptual fade-in envelope [0, 1] used at the start of every
+ * presentation background music track.
+ */
+export function computeFadeInMultiplier(
+  elapsedMs: number,
+  durationMs = MUSIC_FADE_IN_DURATION_MS
+): number {
+  if (durationMs <= 0) return 1;
+  if (!Number.isFinite(elapsedMs) || elapsedMs <= 0) return 0;
+  if (elapsedMs >= durationMs) return 1;
+  const linear = elapsedMs / durationMs;
+  return Number(Math.pow(linear, 1.8).toFixed(4));
+}
+
+export const VOLUME_SLIDER_IDLE_HIDE_MS = 3000;
+export const DEFAULT_PRESENTATION_VOLUME = 1;
+export const MAX_PRESENTATION_VOLUME = 2;
+
+export function clampPresentationVolume(volume: number): number {
+  if (!Number.isFinite(volume)) return DEFAULT_PRESENTATION_VOLUME;
+  return Math.max(0, Math.min(MAX_PRESENTATION_VOLUME, Number(volume.toFixed(4))));
+}
+
+export function computeEffectiveAudioVolume(
+  trackNormalizedVolume: number,
+  globalVolume: number
+): number {
+  const safeTrack = Math.max(
+    0,
+    Math.min(
+      MAX_NORMALIZED_TRACK_GAIN,
+      Number.isFinite(trackNormalizedVolume) ? trackNormalizedVolume : 1
+    )
+  );
+  const raw = safeTrack * clampPresentationVolume(globalVolume);
+  return Math.max(0, Math.min(MAX_EFFECTIVE_AUDIO_GAIN, Number(raw.toFixed(4))));
 }

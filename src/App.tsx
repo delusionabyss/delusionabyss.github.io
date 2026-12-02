@@ -18,8 +18,9 @@ import { BlogPostPanel } from './components/BlogPostPanel';
 import { SecretSisterPanel } from './components/SecretSisterPanel';
 import { MoreJuliaPanel } from './components/MoreJuliaPanel';
 
+const loadPresentationModule = () => import('./components/PresentationMode');
 const PresentationMode = lazy(() =>
-  import('./components/PresentationMode').then((m) => ({ default: m.PresentationMode }))
+  loadPresentationModule().then((m) => ({ default: m.PresentationMode }))
 );
 
 export default function App() {
@@ -27,6 +28,7 @@ export default function App() {
   const [showSecretSister, setShowSecretSister] = useState<boolean>(false);
   const [showMoreJulia, setShowMoreJulia] = useState<boolean>(false);
   const [showPresentation, setShowPresentation] = useState<boolean>(false);
+  const [isEnteringPresentation, setIsEnteringPresentation] = useState<boolean>(false);
   const [reopenJuliaCount, setReopenJuliaCount] = useState<number>(0);
   const [isPanelModalOpen, setIsPanelModalOpen] = useState<boolean>(false);
   const [transitionDurationMs, setTransitionDurationMs] = useState<number>(640);
@@ -68,9 +70,14 @@ export default function App() {
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const wheelCooldownRef = useRef<number>(0);
   const transitionTimersRef = useRef<number[]>([]);
+  const presentationEntryTimerRef = useRef<number | null>(null);
 
   const isNavigationLocked =
-    showSecretSister || showMoreJulia || showPresentation || isPanelModalOpen;
+    showSecretSister ||
+    showMoreJulia ||
+    showPresentation ||
+    isEnteringPresentation ||
+    isPanelModalOpen;
 
   const clearTransitionSoundTimers = useCallback(() => {
     for (const id of transitionTimersRef.current) {
@@ -80,7 +87,12 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    return () => clearTransitionSoundTimers();
+    return () => {
+      clearTransitionSoundTimers();
+      if (presentationEntryTimerRef.current !== null) {
+        window.clearTimeout(presentationEntryTimerRef.current);
+      }
+    };
   }, [clearTransitionSoundTimers]);
 
   const activePanelRef = useRef<PanelId>('C');
@@ -135,6 +147,20 @@ export default function App() {
   const handleCloseSecretSister = useCallback(() => {
     setShowSecretSister(false);
   }, []);
+
+  const handleOpenPresentation = useCallback(() => {
+    if (showPresentation || isEnteringPresentation) return;
+    void loadPresentationModule();
+    setIsEnteringPresentation(true);
+    if (presentationEntryTimerRef.current !== null) {
+      window.clearTimeout(presentationEntryTimerRef.current);
+    }
+    presentationEntryTimerRef.current = window.setTimeout(() => {
+      presentationEntryTimerRef.current = null;
+      setShowPresentation(true);
+      setIsEnteringPresentation(false);
+    }, 420);
+  }, [isEnteringPresentation, showPresentation]);
 
   // Keyboard navigation (Arrow keys)
   useEffect(() => {
@@ -299,7 +325,8 @@ export default function App() {
           <WestCreativePanel
             onNavigateToLatestBlog={() => navigateToPanel(LATEST_BLOG_PANEL_ID)}
             onOpenMoreJulia={() => setShowMoreJulia(true)}
-            onOpenPresentation={() => setShowPresentation(true)}
+            onOpenPresentation={handleOpenPresentation}
+            isEnteringPresentation={isEnteringPresentation}
             onModalOpenChange={setIsPanelModalOpen}
             reopenJuliaTrigger={reopenJuliaCount}
           />
@@ -350,11 +377,21 @@ export default function App() {
           }}
         />
       )}
+      {isEnteringPresentation && (
+        <div
+          aria-hidden="true"
+          data-testid="presentation-entry-curtain"
+          className="fixed inset-0 z-50 pointer-events-none overflow-hidden animate-abyss-to-matrix-curtain"
+        >
+          <div className="absolute inset-x-0 top-0 h-[2px] bg-[#00FF66]/85 shadow-[0_0_24px_4px_rgba(0,255,102,0.55)] animate-matrix-scanline-sweep" />
+        </div>
+      )}
       {showPresentation && (
         <Suspense fallback={<div className="fixed inset-0 z-50 bg-[#010502]" aria-busy="true" />}>
           <PresentationMode
             onReturnToAbyss={() => {
               setShowPresentation(false);
+              setIsEnteringPresentation(false);
               clearTransitionSoundTimers();
               activePanelRef.current = 'C';
               setActivePanel('C');

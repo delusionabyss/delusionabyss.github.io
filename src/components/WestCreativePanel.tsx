@@ -14,6 +14,7 @@ interface WestCreativePanelProps {
   onNavigateToLatestBlog: () => void;
   onOpenMoreJulia: () => void;
   onOpenPresentation: () => void;
+  isEnteringPresentation?: boolean;
   onModalOpenChange?: (isOpen: boolean) => void;
   reopenJuliaTrigger?: number;
 }
@@ -30,6 +31,7 @@ export const WestCreativePanel: React.FC<WestCreativePanelProps> = ({
   onNavigateToLatestBlog,
   onOpenMoreJulia,
   onOpenPresentation,
+  isEnteringPresentation = false,
   onModalOpenChange,
   reopenJuliaTrigger = 0,
 }) => {
@@ -361,7 +363,7 @@ export const WestCreativePanel: React.FC<WestCreativePanelProps> = ({
             >
               {!thumbFailed ? (
                 <img
-                  src="./assets/aistudio/image_89aff782.png"
+                  src="./assets/aistudio/Screenshot_from_2026-11-27_20-12-10_17262cc5.png"
                   alt="Julia 3D character model preview"
                   referrerPolicy="no-referrer"
                   onError={() => setThumbFailed(true)}
@@ -407,19 +409,34 @@ export const WestCreativePanel: React.FC<WestCreativePanelProps> = ({
           {/* Bottom-Middle Button: Special Presentation */}
           <button
             type="button"
+            disabled={isEnteringPresentation}
             onClick={() => {
               soundEngine.playPop();
               setActiveModal(null);
               onOpenPresentation();
             }}
             data-no-drag
-            className={`${UNIFORM_BUTTON_CLASS} justify-center text-center`}
+            className={`${UNIFORM_BUTTON_CLASS} justify-center text-center transition-all duration-300 ${
+              isEnteringPresentation
+                ? '!border-[#00FF66]/85 !bg-[#021206] shadow-[0_0_28px_rgba(0,255,102,0.22)]'
+                : ''
+            }`}
           >
             <div className="min-w-0 text-center">
-              <div className="font-redaction-35 text-2xl md:text-[1.75rem] phone-landscape:text-xl text-[#EAE6DF] leading-tight">
+              <div
+                className={`font-redaction-35 text-2xl md:text-[1.75rem] phone-landscape:text-xl leading-tight transition-colors duration-300 ${
+                  isEnteringPresentation ? 'text-[#8BFFAF]' : 'text-[#EAE6DF]'
+                }`}
+              >
                 a special presentation
               </div>
-              <div className="font-josefin-slab font-light text-base sm:text-lg md:text-[1.15rem] phone-landscape:text-sm text-[#EAE6DF]/80 group-hover:text-[#EAE6DF] transition-colors leading-snug">
+              <div
+                className={`font-josefin-slab font-light text-base sm:text-lg md:text-[1.15rem] phone-landscape:text-sm transition-colors leading-snug ${
+                  isEnteringPresentation
+                    ? 'text-[#00FF66]'
+                    : 'text-[#EAE6DF]/80 group-hover:text-[#EAE6DF]'
+                }`}
+              >
                 available for a limited time
               </div>
             </div>
@@ -498,7 +515,7 @@ export const WestCreativePanel: React.FC<WestCreativePanelProps> = ({
             >
               {!fullImgFailed ? (
                 <img
-                  src="./assets/aistudio/image_89aff782.png"
+                  src="./assets/aistudio/Screenshot_from_2026-11-27_20-12-10_17262cc5.png"
                   alt="Julia, blonde 3D character model built in Blender"
                   referrerPolicy="no-referrer"
                   onError={() => setFullImgFailed(true)}

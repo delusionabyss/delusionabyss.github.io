@@ -1,30 +1,51 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import {
+  DownwardPurpleSlide,
+  HONORABLE_MENTION_IMAGES,
+  HonorableMentionItem,
   PRESENTATION_MUSIC_BY_THEME,
+  PRESENTATION_REFERENCES,
+  PRESENTATION_SLIDE_IMAGES,
   PRESENTATION_SLIDES,
   PRESENTATION_VIDEO_URLS,
+  PURPLE_DOWNWARD_SLIDES,
   PresentationSlide,
   PresentationVideoSlide,
 } from '../data/presentationContent';
 import {
+  DEFAULT_PRESENTATION_VOLUME,
   END_RETURN_DELAY_MS,
   FINAL_PRESENTATION_SLIDE_INDEX,
+  HONORABLE_MENTIONS_SLIDE_INDEX,
+  PURPLE_ONE_SLIDE_INDEX,
+  PURPLE_TWO_SLIDE_INDEX,
   PresentationPalette,
   TOTAL_PRESENTATION_SLIDES,
-  clampPresentationSlideIndex,
+  VOLUME_SLIDER_IDLE_HIDE_MS,
+  clampPresentationVolume,
+  getBackdropPaletteForSlideIndex,
+  getInterpolatedPaletteForDrag,
   getPaletteForSlideIndex,
   getThemeForSlideIndex,
+  isIntroSlideIndex,
+  isVideoSlideIndex,
+  movePresentationCoord,
+  nextVideoPauseStateForKey,
   shouldMountSlideInWindow,
   shouldPlayPresentationMusic,
-  shouldShowPresentationArrows,
 } from '../utils/presentationLogic';
+import { resolveSwipeDelta } from '../utils/gridLogic';
 import {
   PresentationAssetDescriptor,
   preloadPresentationAssets,
 } from '../utils/presentationAssetLoader';
 import { presentationMusic } from '../utils/presentationAudio';
 import { soundEngine } from '../utils/soundEngine';
+import {
+  clearSlideAtmosphereCache,
+  warmSlideAtmosphereCache,
+} from '../utils/slideAtmosphereCache';
 import { MatrixRainCanvas } from './MatrixRainCanvas';
 import { SlideAtmosphereCanvas } from './SlideAtmosphereCanvas';
 
@@ -37,7 +58,10 @@ interface VideoSlideFrameProps {
   resolvedVideoSrc: string;
   resolvedSubtitleSrc?: string;
   isActive: boolean;
+  isPaused: boolean;
+  globalVolume: number;
   palette: PresentationPalette;
+  onVideoReady?: (slideNumber: number) => void;
   onFinalVideoEnded?: () => void;
 }
 
@@ -58,11 +82,87 @@ const VideoSlideFrame: React.FC<VideoSlideFrameProps> = ({
   resolvedVideoSrc,
   resolvedSubtitleSrc,
   isActive,
+  isPaused,
+  globalVolume,
   palette,
+  onVideoReady,
   onFinalVideoEnded,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const videoCtxRef = useRef<AudioContext | null>(null);
+  const videoGainRef = useRef<GainNode | null>(null);
+  const videoSourceRef = useRef<MediaElementAudioSourceNode | null>(null);
+  const globalVolumeRef = useRef<number>(globalVolume);
+  globalVolumeRef.current = globalVolume;
+  const isPausedRef = useRef<boolean>(isPaused);
+  isPausedRef.current = isPaused;
+  const onVideoReadyRef = useRef(onVideoReady);
+  onVideoReadyRef.current = onVideoReady;
   const [videoReady, setVideoReady] = useState<boolean>(false);
+
+  const markVideoReady = useCallback(() => {
+    setVideoReady(true);
+    onVideoReadyRef.current?.(slide.slideNumber);
+  }, [slide.slideNumber]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (video && video.readyState >= 2) {
+      markVideoReady();
+    }
+  }, [resolvedVideoSrc, markVideoReady]);
+
+  const ensureVideoGainPipeline = useCallback((video: HTMLVideoElement) => {
+    if (videoGainRef.current && videoCtxRef.current) {
+      if (videoCtxRef.current.state === 'suspended') {
+        videoCtxRef.current.resume().catch(() => {});
+      }
+      return;
+    }
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const source = ctx.createMediaElementSource(video);
+      const gain = ctx.createGain();
+      gain.gain.value = 1;
+      source.connect(gain);
+      gain.connect(ctx.destination);
+      videoCtxRef.current = ctx;
+      videoSourceRef.current = source;
+      videoGainRef.current = gain;
+    } catch {
+      // Fallback cleanly to native [0, 1] volume if AudioContext unavailable
+    }
+  }, []);
+
+  const applyVideoVolumeLevel = useCallback(
+    (video: HTMLVideoElement, rawVol: number) => {
+      const clamped = clampPresentationVolume(rawVol);
+      const nativeVol = Math.min(1, clamped);
+      const boostGain = clamped > 1 ? clamped : 1;
+
+      if (boostGain > 1) {
+        ensureVideoGainPipeline(video);
+      }
+
+      video.volume = nativeVol;
+      video.muted = clamped <= 0.001;
+      if (videoGainRef.current && videoCtxRef.current) {
+        if (videoCtxRef.current.state === 'suspended') {
+          videoCtxRef.current.resume().catch(() => {});
+        }
+        videoGainRef.current.gain.setTargetAtTime(
+          boostGain,
+          videoCtxRef.current.currentTime,
+          0.02
+        );
+      }
+    },
+    [ensureVideoGainPipeline]
+  );
 
   // Force native browser cue track visibility once loaded
   useEffect(() => {
@@ -97,7 +197,11 @@ const VideoSlideFrame: React.FC<VideoSlideFrameProps> = ({
         } catch {
           // Ignore seek error before metadata arrives
         }
-        video.muted = false;
+        applyVideoVolumeLevel(video, globalVolumeRef.current);
+        if (isPausedRef.current) {
+          video.pause();
+          return;
+        }
         try {
           await video.play();
         } catch {
@@ -125,12 +229,61 @@ const VideoSlideFrame: React.FC<VideoSlideFrameProps> = ({
     } catch {
       // Ignore if metadata unloaded
     }
-  }, [isActive]);
+  }, [isActive, applyVideoVolumeLevel]);
 
-  // Release video decoder memory immediately upon virtualization unmount
+  // Pause or resume in-place when user toggles pause with the 'k' key
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !isActive) return;
+
+    if (isPaused) {
+      video.pause();
+      return;
+    }
+
+    applyVideoVolumeLevel(video, globalVolumeRef.current);
+    video.play().catch(() => {
+      try {
+        video.muted = true;
+        void video.play();
+      } catch {
+        // Ignore secondary error if unmounted
+      }
+    });
+  }, [isActive, isPaused, applyVideoVolumeLevel]);
+
+  // Apply live global volume adjustments immediately to mounted videos
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    applyVideoVolumeLevel(video, globalVolume);
+  }, [globalVolume, applyVideoVolumeLevel]);
+
+  // Release video decoder & Web Audio gain graph on virtualization unmount
   useEffect(() => {
     const video = videoRef.current;
     return () => {
+      if (videoSourceRef.current) {
+        try {
+          videoSourceRef.current.disconnect();
+        } catch {
+          // Ignore
+        }
+        videoSourceRef.current = null;
+      }
+      if (videoGainRef.current) {
+        try {
+          videoGainRef.current.disconnect();
+        } catch {
+          // Ignore
+        }
+        videoGainRef.current = null;
+      }
+      if (videoCtxRef.current) {
+        const ctx = videoCtxRef.current;
+        videoCtxRef.current = null;
+        ctx.close().catch(() => {});
+      }
       if (!video) return;
       try {
         video.pause();
@@ -143,11 +296,14 @@ const VideoSlideFrame: React.FC<VideoSlideFrameProps> = ({
   }, []);
 
   return (
-    <div className="relative w-screen h-screen bg-black overflow-hidden flex items-center justify-center">
+    <div
+      style={{ opacity: isActive ? 1 : 0 }}
+      className="relative w-screen h-screen bg-transparent overflow-hidden flex items-center justify-center transition-opacity duration-500 ease-out"
+    >
       {!videoReady && (
         <div
           className="absolute inset-0 flex items-center justify-center font-josefin-slab text-base tracking-wide pointer-events-none"
-          style={{ color: palette.backgroundHex }}
+          style={{ color: palette.textHex }}
         >
           preparing film {slide.slideNumber}…
         </div>
@@ -156,11 +312,14 @@ const VideoSlideFrame: React.FC<VideoSlideFrameProps> = ({
       <video
         ref={videoRef}
         src={resolvedVideoSrc}
+        data-volume-gain={clampPresentationVolume(globalVolume).toFixed(2)}
+        data-paused={isPaused ? 'true' : 'false'}
         preload="auto"
         playsInline
         disablePictureInPicture
         controlsList="nodownload noplaybackrate noremoteplayback nofullscreen"
-        onLoadedData={() => setVideoReady(true)}
+        onLoadedData={markVideoReady}
+        onCanPlay={markVideoReady}
         onEnded={() => {
           if (isActive) {
             onFinalVideoEnded?.();
@@ -184,9 +343,16 @@ const VideoSlideFrame: React.FC<VideoSlideFrameProps> = ({
 
 function buildAssetManifest(): PresentationAssetDescriptor[] {
   const descriptors: PresentationAssetDescriptor[] = [];
+  const seenKeys = new Set<string>();
+
+  const pushUnique = (item: PresentationAssetDescriptor) => {
+    if (seenKeys.has(item.key)) return;
+    seenKeys.add(item.key);
+    descriptors.push(item);
+  };
 
   for (const videoUrl of PRESENTATION_VIDEO_URLS) {
-    descriptors.push({
+    pushUnique({
       key: videoUrl,
       url: videoUrl,
       mimeType: 'video/mp4',
@@ -195,7 +361,7 @@ function buildAssetManifest(): PresentationAssetDescriptor[] {
 
   for (const slide of PRESENTATION_SLIDES) {
     if (slide.kind === 'video' && slide.subtitleSrc) {
-      descriptors.push({
+      pushUnique({
         key: slide.subtitleSrc,
         url: slide.subtitleSrc,
         mimeType: 'text/vtt',
@@ -206,12 +372,28 @@ function buildAssetManifest(): PresentationAssetDescriptor[] {
 
   for (const track of Object.values(PRESENTATION_MUSIC_BY_THEME)) {
     if (track.mp3Src) {
-      descriptors.push({
+      pushUnique({
         key: track.mp3Src,
         url: track.mp3Src,
         mimeType: 'audio/mpeg',
       });
     }
+  }
+
+  for (const item of HONORABLE_MENTION_IMAGES) {
+    pushUnique({
+      key: item.src,
+      url: item.src,
+      mimeType: item.mimeType,
+    });
+  }
+
+  for (const img of PRESENTATION_SLIDE_IMAGES) {
+    pushUnique({
+      key: img.src,
+      url: img.src,
+      mimeType: img.mimeType,
+    });
   }
 
   return descriptors;
@@ -233,28 +415,68 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
   }));
 
   const [inMemoryUrls, setInMemoryUrls] = useState<Record<string, string>>({});
+  const [blobsDownloaded, setBlobsDownloaded] = useState<boolean>(false);
   const objectUrlsRef = useRef<string[]>([]);
+  const readyVideosSetRef = useRef<Set<number>>(new Set());
+  const videoWarmWaitersRef = useRef<Array<() => void>>([]);
 
-  const [activeIndex, setActiveIndex] = useState<number>(0);
+  const [{ activeIndex, verticalDepth }, setCoord] = useState<{
+    activeIndex: number;
+    verticalDepth: number;
+  }>({ activeIndex: 0, verticalDepth: 0 });
   const [showReturnButton, setShowReturnButton] = useState<boolean>(false);
-  const [dragOffsetPx, setDragOffsetPx] = useState<number>(0);
+  const [showReferences, setShowReferences] = useState<boolean>(false);
+  const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isDragging, setIsDragging] = useState<boolean>(false);
+  const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>(() =>
+    typeof window !== 'undefined'
+      ? { width: window.innerWidth, height: window.innerHeight }
+      : { width: 1440, height: 900 }
+  );
   const [isExitingLoader, setIsExitingLoader] = useState<boolean>(false);
   const [isReturningToAbyss, setIsReturningToAbyss] = useState<boolean>(false);
+  const [globalVolume, setGlobalVolume] = useState<number>(DEFAULT_PRESENTATION_VOLUME);
+  const [isVolumeVisible, setIsVolumeVisible] = useState<boolean>(false);
+  const [isVideoPaused, setIsVideoPaused] = useState<boolean>(false);
+  const [enlargedHonorableIndex, setEnlargedHonorableIndex] = useState<number | null>(null);
+  const [honorableSlideDirection, setHonorableSlideDirection] = useState<'next' | 'prev' | null>(
+    null
+  );
 
   const endTimerRef = useRef<number | null>(null);
   const transitionTimerRef = useRef<number | null>(null);
+  const volumeControlRef = useRef<HTMLDivElement | null>(null);
+  const volumeAnimProgressRef = useRef<number>(0);
+  const volumeHideTimerRef = useRef<number | null>(null);
+  const isSliderAdjustingRef = useRef<boolean>(false);
   const wheelCooldownRef = useRef<number>(0);
+  const honorableSwipeStartXRef = useRef<number | null>(null);
+  const suppressHonorableLightboxClickRef = useRef<number>(0);
   const dragRef = useRef<{
     active: boolean;
     pointerId: number | null;
     startX: number;
+    startY: number;
     dx: number;
+    dy: number;
+    lockedAxis: 'x' | 'y' | null;
   }>({
     active: false,
     pointerId: null,
     startX: 0,
+    startY: 0,
     dx: 0,
+    dy: 0,
+    lockedAxis: null,
   });
+
+  const handleVideoPrewarmReady = useCallback((slideNumber: number) => {
+    readyVideosSetRef.current.add(slideNumber);
+    if (readyVideosSetRef.current.size >= PRESENTATION_VIDEO_URLS.length) {
+      const waiters = videoWarmWaitersRef.current.splice(0);
+      for (const resolve of waiters) resolve();
+    }
+  }, []);
 
   const revokeAllObjectUrls = useCallback(() => {
     for (const url of objectUrlsRef.current) {
@@ -281,25 +503,145 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
     }
   }, []);
 
+  const clearVolumeHideTimer = useCallback(() => {
+    if (volumeHideTimerRef.current !== null) {
+      window.clearTimeout(volumeHideTimerRef.current);
+      volumeHideTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleVolumeAutoHide = useCallback(() => {
+    clearVolumeHideTimer();
+    volumeHideTimerRef.current = window.setTimeout(() => {
+      volumeHideTimerRef.current = null;
+      if (!isSliderAdjustingRef.current) {
+        const activeEl = document.activeElement as HTMLElement | null;
+        if (activeEl && volumeControlRef.current?.contains(activeEl)) {
+          activeEl.blur();
+        }
+        setIsVolumeVisible(false);
+      }
+    }, VOLUME_SLIDER_IDLE_HIDE_MS);
+  }, [clearVolumeHideTimer]);
+
+  const revealVolumeControl = useCallback(() => {
+    setIsVolumeVisible(true);
+    if (!isSliderAdjustingRef.current) {
+      scheduleVolumeAutoHide();
+    }
+  }, [scheduleVolumeAutoHide]);
+
+  const handleGlobalVolumeChange = useCallback(
+    (nextVolume: number) => {
+      const clamped = clampPresentationVolume(nextVolume);
+      setGlobalVolume(clamped);
+      revealVolumeControl();
+    },
+    [revealVolumeControl]
+  );
+
   // Mute main website audio immediately on entry and restore + free memory on exit
   useEffect(() => {
     soundEngine.setExternalMute(true);
     return () => {
       clearEndTimer();
       clearTransitionTimer();
+      clearVolumeHideTimer();
+      clearSlideAtmosphereCache();
       presentationMusic.dispose();
       revokeAllObjectUrls();
       soundEngine.setExternalMute(false);
     };
-  }, [clearEndTimer, clearTransitionTimer, revokeAllObjectUrls]);
+  }, [clearEndTimer, clearTransitionTimer, clearVolumeHideTimer, revokeAllObjectUrls]);
+
+  // Propagate global presentation volume to background music controller
+  useEffect(() => {
+    presentationMusic.setMasterVolume(globalVolume);
+  }, [globalVolume]);
+
+  // Position volume control cleanly off-screen synchronously before first presenting frame
+  useLayoutEffect(() => {
+    if (phase !== 'presenting') return;
+    const el = volumeControlRef.current;
+    if (!el) return;
+    if (!isVolumeVisible && volumeAnimProgressRef.current === 0) {
+      el.style.transform = 'translate3d(0, -64px, 0)';
+      el.style.opacity = '0';
+    }
+  }, [phase, isVolumeVisible]);
+
+  // Smoothly slide volume control into top-center view and back off-screen on idle
+  useEffect(() => {
+    if (phase !== 'presenting') return;
+    const el = volumeControlRef.current;
+    if (!el) return;
+
+    const target = isVolumeVisible ? 1 : 0;
+    const start = volumeAnimProgressRef.current;
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    const applyProgress = (p: number) => {
+      volumeAnimProgressRef.current = p;
+      const translateY = -64 * (1 - p);
+      el.style.transform = `translate3d(0, ${translateY.toFixed(1)}px, 0)`;
+      el.style.opacity = p.toFixed(3);
+    };
+
+    if (prefersReducedMotion || Math.abs(target - start) < 0.001) {
+      applyProgress(target);
+      return;
+    }
+
+    let rafId = 0;
+    let done = false;
+    const durationMs = isVolumeVisible ? 320 : 380;
+    const startTime = performance.now();
+
+    const finish = () => {
+      if (done) return;
+      done = true;
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      applyProgress(target);
+    };
+
+    const step = () => {
+      if (done) return;
+      const raw = Math.min(1, Math.max(0, (performance.now() - startTime) / durationMs));
+      const eased = 1 - Math.pow(1 - raw, 3);
+      const current = start + (target - start) * eased;
+      applyProgress(current);
+      if (raw < 1) {
+        rafId = window.requestAnimationFrame(step);
+      } else {
+        finish();
+      }
+    };
+
+    rafId = window.requestAnimationFrame(step);
+    const safetyTimer = window.setTimeout(finish, durationMs + 48);
+    return () => {
+      done = true;
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.clearTimeout(safetyTimer);
+    };
+  }, [phase, isVolumeVisible]);
 
   // Separate preloading screen: stream every presentation asset fully into RAM Blobs/Object URLs
-  // using 6 MiB HTTP Range slices so files > 32 MiB (e.g. 9_eeaa2442.mp4) load cleanly behind proxies.
+  // using 6 MiB HTTP Range slices, then pre-bake all slide effects, warm audio tracks, fonts,
+  // and pre-decode all 4 videos into memory before marking the construct ready.
   useEffect(() => {
     if (phase !== 'loading') return;
 
     const manifest = buildAssetManifest();
     const controller = new AbortController();
+    readyVideosSetRef.current.clear();
+    videoWarmWaitersRef.current = [];
+    setBlobsDownloaded(false);
 
     setLoadState({
       progressPercent: 0,
@@ -311,14 +653,52 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
       error: null,
     });
 
+    const waitForVideosPrewarm = () => {
+      if (readyVideosSetRef.current.size >= PRESENTATION_VIDEO_URLS.length) {
+        return Promise.resolve();
+      }
+      return new Promise<void>((resolve) => {
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timeout);
+          resolve();
+        };
+        const timeout = window.setTimeout(done, 3000);
+        videoWarmWaitersRef.current.push(done);
+      });
+    };
+
+    const warmPresentationFonts = async () => {
+      if (typeof document === 'undefined' || !('fonts' in document)) return;
+      try {
+        await Promise.race([
+          Promise.allSettled([
+            document.fonts.load('400 36px "Redaction 35"'),
+            document.fonts.load('300 24px "Josefin Slab"'),
+            document.fonts.load('500 24px "Josefin Slab"'),
+            document.fonts.load('400 14px "IBM Plex Mono"'),
+            document.fonts.ready,
+          ]),
+          new Promise((r) => window.setTimeout(r, 1500)),
+        ]);
+      } catch {
+        // Ignore font load errors gracefully
+      }
+    };
+
     preloadPresentationAssets(manifest, controller.signal, (progress) => {
       if (controller.signal.aborted) return;
       setLoadState({
         ...progress,
+        // Keep loader at 99% until effects, audio tracks, fonts, and video decoders finish warming
+        progressPercent: Math.min(99, progress.progressPercent),
+        isReady: false,
         error: null,
       });
     })
-      .then(({ urlMap, createdUrls }) => {
+      .then(async ({ urlMap, createdUrls }) => {
         if (controller.signal.aborted) {
           for (const url of createdUrls) URL.revokeObjectURL(url);
           return;
@@ -326,6 +706,45 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
         revokeAllObjectUrls();
         objectUrlsRef.current = createdUrls;
         setInMemoryUrls(urlMap);
+        setBlobsDownloaded(true);
+
+        // Pre-bake all 5 atmosphere canvas effects & particle pools synchronously for current viewport
+        warmSlideAtmosphereCache(window.innerWidth, window.innerHeight);
+
+        const warmAllImages = async () => {
+          const allImageSources = Array.from(
+            new Set([
+              ...HONORABLE_MENTION_IMAGES.map((item) => item.src),
+              ...PRESENTATION_SLIDE_IMAGES.map((item) => item.src),
+            ])
+          );
+          await Promise.allSettled(
+            allImageSources.map(async (src) => {
+              const img = new Image();
+              img.decoding = 'async';
+              img.src = urlMap[src] ?? src;
+              if (typeof img.decode === 'function') {
+                await img.decode();
+              }
+            })
+          );
+        };
+
+        await Promise.all([
+          warmPresentationFonts(),
+          presentationMusic.warmThemes(urlMap),
+          warmAllImages(),
+          waitForVideosPrewarm(),
+        ]);
+
+        if (controller.signal.aborted) return;
+        setLoadState((prev) => ({
+          ...prev,
+          progressPercent: 100,
+          completedCount: manifest.length,
+          isReady: true,
+          error: null,
+        }));
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
@@ -337,6 +756,8 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
 
     return () => {
       controller.abort();
+      const waiters = videoWarmWaitersRef.current.splice(0);
+      for (const resolve of waiters) resolve();
     };
   }, [phase, loadAttempt, revokeAllObjectUrls]);
 
@@ -354,19 +775,41 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
     }
   }, [phase, activeIndex, inMemoryUrls]);
 
-  // Reset the post-Slide-12 return button if leaving Slide 12 or returning to it
+  // Reset per-slide completion, references modal, video pause & enlarged gallery state whenever active slide changes
   useEffect(() => {
     clearEndTimer();
     setShowReturnButton(false);
+    setShowReferences(false);
+    setIsVideoPaused(false);
+    if (activeIndex !== HONORABLE_MENTIONS_SLIDE_INDEX) {
+      setEnlargedHonorableIndex(null);
+      setHonorableSlideDirection(null);
+    }
   }, [activeIndex, clearEndTimer]);
 
-  const goToSlide = useCallback((nextIndex: number) => {
-    const clamped = clampPresentationSlideIndex(nextIndex);
-    setActiveIndex(clamped);
+  const totalHonorable = HONORABLE_MENTION_IMAGES.length;
+  const enlargedHonorableImage: HonorableMentionItem | null =
+    enlargedHonorableIndex !== null ? HONORABLE_MENTION_IMAGES[enlargedHonorableIndex] ?? null : null;
+
+  const goPrevHonorable = useCallback(() => {
+    setHonorableSlideDirection('prev');
+    setEnlargedHonorableIndex((prev) =>
+      prev === null ? null : (prev - 1 + totalHonorable) % totalHonorable
+    );
+  }, [totalHonorable]);
+
+  const goNextHonorable = useCallback(() => {
+    setHonorableSlideDirection('next');
+    setEnlargedHonorableIndex((prev) => (prev === null ? null : (prev + 1) % totalHonorable));
+  }, [totalHonorable]);
+
+  const closeHonorableLightbox = useCallback(() => {
+    setEnlargedHonorableIndex(null);
+    setHonorableSlideDirection(null);
   }, []);
 
-  const stepSlide = useCallback((delta: number) => {
-    setActiveIndex((prev) => clampPresentationSlideIndex(prev + delta));
+  const stepCoord = useCallback((dRow: number, dCol: number) => {
+    setCoord((prev) => movePresentationCoord(prev.activeIndex, prev.verticalDepth, dRow, dCol));
   }, []);
 
   const handleSlide12Ended = useCallback(() => {
@@ -378,11 +821,12 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
 
   const handleContinueToPresentation = useCallback(() => {
     if (isExitingLoader || !loadState.isReady) return;
+    presentationMusic.unlock();
     setIsExitingLoader(true);
     clearTransitionTimer();
     transitionTimerRef.current = window.setTimeout(() => {
       transitionTimerRef.current = null;
-      setActiveIndex(0);
+      setCoord({ activeIndex: 0, verticalDepth: 0 });
       setIsExitingLoader(false);
       setPhase('presenting');
     }, 400);
@@ -395,6 +839,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
     clearTransitionTimer();
     transitionTimerRef.current = window.setTimeout(() => {
       transitionTimerRef.current = null;
+      clearSlideAtmosphereCache();
       presentationMusic.dispose();
       revokeAllObjectUrls();
       soundEngine.setExternalMute(false);
@@ -402,46 +847,123 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
     }, 420);
   }, [clearEndTimer, clearTransitionTimer, isReturningToAbyss, onReturnToAbyss, revokeAllObjectUrls]);
 
-  // Keyboard navigation (ArrowLeft / ArrowRight) active only once presenting
+  // Keyboard navigation (ArrowLeft / ArrowRight / ArrowUp / ArrowDown / Escape for lightbox) and 'k' pause toggle for video slides
   useEffect(() => {
     if (phase !== 'presenting') return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft') {
+      if (showReferences) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setShowReferences(false);
+        }
+        return;
+      }
+
+      if (enlargedHonorableIndex !== null) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          closeHonorableLightbox();
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          goPrevHonorable();
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          goNextHonorable();
+        }
+        return;
+      }
+
+      const hasModifier = e.metaKey || e.ctrlKey || e.altKey;
+      if (!hasModifier && !e.repeat && (e.key.toLowerCase() === 'k' || e.code === 'KeyK')) {
+        if (isVideoSlideIndex(activeIndex)) {
+          e.preventDefault();
+          setIsVideoPaused((prev) =>
+            nextVideoPauseStateForKey('k', activeIndex, prev, false)
+          );
+          return;
+        }
+      }
+      if (
+        isVolumeVisible &&
+        (e.target as HTMLElement | null)?.closest('[data-volume-control]')
+      ) {
+        return;
+      }
+      if (e.key === 'ArrowUp') {
         e.preventDefault();
-        stepSlide(-1);
+        stepCoord(-1, 0);
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        stepCoord(1, 0);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        stepCoord(0, -1);
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
-        stepSlide(1);
+        stepCoord(0, 1);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [phase, stepSlide]);
+  }, [
+    phase,
+    activeIndex,
+    stepCoord,
+    isVolumeVisible,
+    showReferences,
+    enlargedHonorableIndex,
+    closeHonorableLightbox,
+    goPrevHonorable,
+    goNextHonorable,
+  ]);
 
-  // Pointer drag / horizontal slide gesture matching the main site's sliding feel
+  useEffect(() => {
+    const onResize = () => {
+      setViewportSize({ width: window.innerWidth, height: window.innerHeight });
+    };
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Pointer drag / 2D slide gesture matching the main site's single-axis locked sliding feel
   useEffect(() => {
     if (phase !== 'presenting') return;
 
     const onPointerMove = (e: PointerEvent) => {
       if (!dragRef.current.active) return;
       if (dragRef.current.pointerId !== null && e.pointerId !== dragRef.current.pointerId) return;
-      const dx = e.clientX - dragRef.current.startX;
-      dragRef.current.dx = dx;
-      setDragOffsetPx(dx * 0.45);
+      const rawDx = e.clientX - dragRef.current.startX;
+      const rawDy = e.clientY - dragRef.current.startY;
+
+      if (!dragRef.current.lockedAxis && Math.hypot(rawDx, rawDy) > 6) {
+        dragRef.current.lockedAxis = Math.abs(rawDx) > Math.abs(rawDy) ? 'x' : 'y';
+      }
+
+      const axis = dragRef.current.lockedAxis;
+      const lockedDx = axis === 'x' && verticalDepth === 0 ? rawDx : 0;
+      const lockedDy = axis === 'y' && activeIndex === PURPLE_ONE_SLIDE_INDEX ? rawDy : 0;
+
+      dragRef.current.dx = lockedDx;
+      dragRef.current.dy = lockedDy;
+      setDragOffset({ x: lockedDx * 0.42, y: lockedDy * 0.42 });
     };
 
     const onPointerUp = (e: PointerEvent) => {
       if (!dragRef.current.active) return;
       if (dragRef.current.pointerId !== null && e.pointerId !== dragRef.current.pointerId) return;
 
-      const dx = dragRef.current.dx;
+      const { dx, dy } = dragRef.current;
       dragRef.current.active = false;
       dragRef.current.pointerId = null;
       dragRef.current.dx = 0;
-      setDragOffsetPx(0);
+      dragRef.current.dy = 0;
+      dragRef.current.lockedAxis = null;
+      setIsDragging(false);
+      setDragOffset({ x: 0, y: 0 });
 
-      if (Math.abs(dx) >= 24) {
-        stepSlide(dx < 0 ? 1 : -1);
+      const { dRow, dCol } = resolveSwipeDelta(dx, dy, 24);
+      if (dRow !== 0 || dCol !== 0) {
+        stepCoord(dRow, dCol);
       }
     };
 
@@ -453,10 +975,10 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
     };
-  }, [phase, stepSlide]);
+  }, [phase, activeIndex, verticalDepth, stepCoord]);
 
   const handleContainerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (phase !== 'presenting') return;
+    if (phase !== 'presenting' || enlargedHonorableIndex !== null || showReferences) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('button, a, [data-no-drag]')) return;
 
@@ -464,253 +986,700 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
       presentationMusic.playTheme(getThemeForSlideIndex(activeIndex), inMemoryUrls);
     }
 
+    setIsDragging(true);
     dragRef.current = {
       active: true,
       pointerId: e.pointerId,
       startX: e.clientX,
+      startY: e.clientY,
       dx: 0,
+      dy: 0,
+      lockedAxis: null,
     };
   };
 
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (phase !== 'presenting') return;
+    if (phase !== 'presenting' || enlargedHonorableIndex !== null || showReferences) return;
     const now = performance.now();
     if (now - wheelCooldownRef.current < 480) return;
+
+    if (activeIndex === PURPLE_ONE_SLIDE_INDEX) {
+      if (Math.abs(e.deltaX) > 22 || Math.abs(e.deltaY) > 22) {
+        const { dRow, dCol } = resolveSwipeDelta(-e.deltaX * 1.6, -e.deltaY * 1.6, 24);
+        if (dRow !== 0 || dCol !== 0) {
+          wheelCooldownRef.current = now;
+          stepCoord(dRow, dCol);
+        }
+      }
+      return;
+    }
 
     const primaryDelta = Math.abs(e.deltaX) >= Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
     if (Math.abs(primaryDelta) > 22) {
       wheelCooldownRef.current = now;
-      stepSlide(primaryDelta > 0 ? 1 : -1);
+      stepCoord(0, primaryDelta > 0 ? 1 : -1);
     }
   };
 
-  // Dedicated Separate Loading Screen before presentation begins
-  if (phase === 'loading') {
-    const loadedMb = (loadState.loadedBytes / (1024 * 1024)).toFixed(1);
-    const totalMb =
-      loadState.totalBytes > 0
-        ? (loadState.totalBytes / (1024 * 1024)).toFixed(1)
-        : '—';
+  const hasLoadedUrls = Object.keys(inMemoryUrls).length > 0;
+  const activeSectionTheme = getThemeForSlideIndex(activeIndex);
+  const isVideoActive = isVideoSlideIndex(activeIndex);
+  const shouldShowAtmosphere =
+    phase === 'presenting' && !isIntroSlideIndex(activeIndex) && !isVideoActive;
+  const continuousSlideOffset = activeIndex - dragOffset.x / Math.max(1, viewportSize.width);
+  const continuousVerticalOffset = verticalDepth - dragOffset.y / Math.max(1, viewportSize.height);
+  const liveBackdropPalette = getInterpolatedPaletteForDrag(
+    activeIndex,
+    dragOffset.x,
+    viewportSize.width,
+    verticalDepth,
+    dragOffset.y,
+    viewportSize.height
+  );
+  const volumePercent = Math.round(clampPresentationVolume(globalVolume) * 100);
+  const volumeTrackFillPct = (volumePercent / 200) * 100;
 
-    return (
-      <div
-        role="region"
-        aria-label="loading presentation"
-        data-testid="presentation-loader"
-        data-ready={loadState.isReady ? 'true' : 'false'}
-        className={`fixed inset-0 z-50 w-screen h-screen bg-[#010502] text-[#C8FFD4] flex flex-col items-center justify-center px-6 select-none overflow-hidden ${
-          isExitingLoader ? 'animate-matrix-exit pointer-events-none' : 'animate-matrix-veil-in'
-        }`}
-      >
-        <MatrixRainCanvas />
-
-        <div className="relative z-10 w-full max-w-lg border border-[#00FF66]/45 bg-[#020A04]/90 backdrop-blur-sm p-6 sm:p-8 flex flex-col gap-6 shadow-[0_0_40px_rgba(0,255,102,0.16)] animate-matrix-card-in">
-          <div className="flex items-baseline justify-between gap-4 border-b border-[#00FF66]/30 pb-4">
-            <h2 className="font-redaction-35 text-2xl sm:text-4xl font-normal tracking-tight text-[#8BFFAF]">
-              a special presentation
-            </h2>
-            <span className="font-mono-abyss text-xs sm:text-sm tabular-nums text-[#00FF66] shrink-0">
-              {loadState.progressPercent}%
-            </span>
-          </div>
-
-          <div className="flex flex-col gap-2.5">
-            <div className="w-full h-2 border border-[#00FF66]/40 bg-[#00290F] overflow-hidden">
-              <div
-                style={{ width: `${loadState.progressPercent}%` }}
-                className="h-full bg-[#00FF66] transition-[width] duration-200 ease-out"
-              />
-            </div>
-
-            <div className="flex items-center justify-between gap-3 text-xs sm:text-sm font-mono-abyss tabular-nums text-[#96F5AC]">
-              <span>
-                {loadState.error
-                  ? loadState.error
-                  : loadState.isReady
-                    ? 'construct loaded into memory'
-                    : 'loading construct into memory…'}
-              </span>
-              <span className="shrink-0 text-[#00FF66]">
-                {loadState.completedCount}/{loadState.totalCount} · {loadedMb}/{totalMb}mb
-              </span>
-            </div>
-          </div>
-
-          {loadState.error ? (
-            <button
-              type="button"
-              data-no-drag
-              onClick={() => setLoadAttempt((n) => n + 1)}
-              className="self-start min-h-[44px] px-6 py-2.5 border border-[#FF4258] bg-[#FF4258] text-[#050102] font-mono-abyss font-medium text-sm sm:text-base tracking-wide whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
-            >
-              retry loading
-            </button>
-          ) : loadState.isReady ? (
-            <button
-              type="button"
-              data-no-drag
-              disabled={isExitingLoader}
-              onClick={handleContinueToPresentation}
-              className="self-start min-h-[48px] px-7 py-3 border border-[#00FF66] bg-[#00FF66] text-[#021206] font-mono-abyss font-medium text-base sm:text-lg tracking-wide whitespace-nowrap shrink-0 hover:bg-[#52FF94] transition-colors cursor-pointer disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
-            >
-              continue to presentation
-            </button>
-          ) : null}
-        </div>
-      </div>
-    );
-  }
-
-  const activePalette = getPaletteForSlideIndex(activeIndex);
-  const showArrows = shouldShowPresentationArrows(activeIndex);
-  const canGoPrev = showArrows && activeIndex > 0;
-  const canGoNext = showArrows && activeIndex < FINAL_PRESENTATION_SLIDE_INDEX;
+  const loadedMb = (loadState.loadedBytes / (1024 * 1024)).toFixed(1);
+  const totalMb =
+    loadState.totalBytes > 0 ? (loadState.totalBytes / (1024 * 1024)).toFixed(1) : '—';
 
   return (
-    <div
-      role="region"
-      aria-label="a special presentation"
-      data-testid="presentation-mode"
-      data-active-slide={activeIndex + 1}
-      data-section-theme={activePalette.theme}
-      onPointerDown={handleContainerPointerDown}
-      onWheel={handleWheel}
-      style={{
-        backgroundColor: activePalette.backgroundHex,
-        color: activePalette.textHex,
-      }}
-      className="fixed inset-0 z-50 w-screen h-screen overflow-hidden select-none cursor-grab active:cursor-grabbing transition-colors duration-500 animate-presentation-enter"
-    >
-      {/* Virtualized 12-panel horizontal track */}
+    <div className="fixed inset-0 z-50 w-screen h-screen bg-[#000000] overflow-hidden">
+      {/* Keep all 18 horizontal slides + 5 downward panels + pre-baked atmosphere & 4 video decoders mounted in memory once Blobs finish downloading, hidden cleanly behind the loader until ready */}
+      {hasLoadedUrls && (
+        <div
+          role="region"
+          aria-label="a special presentation"
+          aria-hidden={phase !== 'presenting' ? 'true' : undefined}
+          data-testid="presentation-mode"
+          data-active-slide={activeIndex + 1}
+          data-vertical-depth={verticalDepth}
+          data-section-theme={activeSectionTheme}
+          data-video-paused={isVideoActive && isVideoPaused ? 'true' : 'false'}
+          onPointerDown={handleContainerPointerDown}
+          onWheel={handleWheel}
+          style={{
+            backgroundColor: liveBackdropPalette.backgroundHex,
+            color: liveBackdropPalette.textHex,
+            visibility: phase === 'presenting' ? 'visible' : 'hidden',
+            pointerEvents: phase === 'presenting' ? 'auto' : 'none',
+            transition: isDragging
+              ? 'none'
+              : 'background-color 820ms cubic-bezier(0.22, 1, 0.36, 1), color 680ms cubic-bezier(0.22, 1, 0.36, 1)',
+          }}
+          className={`relative w-full h-full overflow-hidden select-none cursor-grab active:cursor-grabbing ${
+            phase === 'presenting' ? 'animate-presentation-enter' : ''
+          }`}
+        >
+      {/* Shared persistent section atmosphere with 2D parallax so same-color slides and downward panels feel spatial without restarting CRT/effects */}
+      <SlideAtmosphereCanvas
+        theme={activeSectionTheme}
+        isActive={shouldShowAtmosphere}
+        slideOffset={continuousSlideOffset}
+        verticalOffset={continuousVerticalOffset}
+      />
+
+      {/* Transparent rain + CRT scanline overlay extending cleanly over Purple Slide 1 (plus downward panels) and Purple Slide 2 */}
+      <SlideAtmosphereCanvas
+        theme="magenta"
+        overlayMode="rain-crt-only"
+        isActive={
+          phase === 'presenting' &&
+          (activeIndex === PURPLE_ONE_SLIDE_INDEX || activeIndex === PURPLE_TWO_SLIDE_INDEX)
+        }
+        slideOffset={continuousSlideOffset}
+        verticalOffset={continuousVerticalOffset}
+      />
+
+      {/* Full in-memory 2D slide track: keeps horizontal slides & 5 downward Blade Runner panels alive in RAM */}
       <div
         style={{
           width: `${TOTAL_PRESENTATION_SLIDES * 100}vw`,
-          transform: `translate3d(calc(${-activeIndex * 100}vw + ${dragOffsetPx}px), 0, 0)`,
-          transition: dragRef.current.active
+          transform: `translate3d(calc(${-activeIndex * 100}vw + ${dragOffset.x}px), calc(${-verticalDepth * 100}vh + ${dragOffset.y}px), 0)`,
+          transition: isDragging
             ? 'none'
-            : 'transform 560ms cubic-bezier(0.16, 1, 0.3, 1)',
+            : 'transform 760ms cubic-bezier(0.22, 1, 0.36, 1)',
         }}
-        className="relative h-full will-change-transform"
+        className="relative z-10 h-full will-change-transform"
       >
         {PRESENTATION_SLIDES.map((slide: PresentationSlide, idx: number) => {
-          if (!shouldMountSlideInWindow(idx, activeIndex, 1)) {
-            return null;
-          }
+          const isActiveSlide = phase === 'presenting' && idx === activeIndex && verticalDepth === 0;
+          const isNearActive =
+            phase === 'presenting' &&
+            shouldMountSlideInWindow(idx, activeIndex, 1) &&
+            (verticalDepth === 0 || idx === PURPLE_ONE_SLIDE_INDEX);
           const slidePalette = getPaletteForSlideIndex(idx);
+          const backdropPalette = getBackdropPaletteForSlideIndex(idx, 0);
 
           return (
-            <section
-              key={slide.slideNumber}
-              aria-label={`Presentation slide ${slide.slideNumber} of ${TOTAL_PRESENTATION_SLIDES}`}
-              data-testid={`presentation-slide-${slide.slideNumber}`}
-              style={{
-                left: `${idx * 100}vw`,
-                backgroundColor: slidePalette.backgroundHex,
-                color: slidePalette.textHex,
-              }}
-              className="absolute top-0 w-screen h-screen overflow-hidden flex items-center justify-center"
-            >
-              {slide.kind === 'text' ? (
-                <>
-                  <SlideAtmosphereCanvas
-                    theme={slidePalette.theme}
-                    isActive={idx === activeIndex}
-                  />
-                  <article className="relative z-10 w-full max-w-2xl px-7 sm:px-20 md:px-24 pt-10 pb-24 sm:py-12 flex flex-col gap-6 text-left">
-                    <header
-                      className="flex items-baseline justify-between gap-4 border-b pb-4"
-                      style={{ borderColor: slidePalette.borderHex }}
-                    >
-                      <h2 className="font-redaction-35 text-2xl sm:text-4xl font-normal tracking-tight leading-tight">
+            <React.Fragment key={slide.slideNumber}>
+              <section
+                aria-label={`Presentation slide ${slide.slideNumber} of ${TOTAL_PRESENTATION_SLIDES}`}
+                aria-hidden={!isNearActive ? 'true' : undefined}
+                data-testid={`presentation-slide-${slide.slideNumber}`}
+                style={{
+                  left: `${idx * 100}vw`,
+                  backgroundColor: 'transparent',
+                  color: isActiveSlide ? backdropPalette.textHex : liveBackdropPalette.textHex,
+                  visibility: isNearActive ? 'visible' : 'hidden',
+                  pointerEvents: isNearActive ? 'auto' : 'none',
+                  opacity:
+                    slide.kind === 'video'
+                      ? isActiveSlide
+                        ? 1
+                        : isDragging
+                          ? 0.72
+                          : 0.92
+                      : isActiveSlide
+                        ? 1
+                        : isDragging
+                          ? 0.88
+                          : 1,
+                  transition: isDragging
+                    ? 'none'
+                    : 'opacity 560ms cubic-bezier(0.22, 1, 0.36, 1), color 680ms cubic-bezier(0.22, 1, 0.36, 1)',
+                }}
+                className="absolute top-0 w-screen h-screen overflow-hidden flex items-center justify-center"
+              >
+                {slide.kind !== 'intro' && slide.kind !== 'video' && (
+                  <>
+                    <div
+                      aria-hidden="true"
+                      style={{
+                        background: `linear-gradient(to bottom, transparent 4%, ${slidePalette.borderHex} 22%, ${slidePalette.borderHex} 78%, transparent 96%)`,
+                        opacity: 0.78,
+                      }}
+                      className="absolute left-0 top-0 bottom-0 w-px pointer-events-none"
+                    />
+                    <div
+                      aria-hidden="true"
+                      style={{
+                        background: `linear-gradient(to right, ${slidePalette.borderHex}, transparent)`,
+                        opacity: 0.18,
+                      }}
+                      className="absolute left-0 top-0 bottom-0 w-36 pointer-events-none"
+                    />
+                  </>
+                )}
+
+                {slide.kind === 'intro' ? (
+                  <div className="relative z-10 w-full max-w-3xl px-7 sm:px-20 md:px-24 sm:-translate-x-10 md:-translate-x-14 flex flex-col items-start text-left gap-6">
+                    <h2 className="font-redaction-35 text-[3.375rem] sm:text-[4.5rem] md:text-[5.625rem] font-normal tracking-tight text-[#EAE6DF] leading-[1.08]">
+                      {slide.title}
+                    </h2>
+                    <p className="m-0 font-josefin-slab font-light text-[1.875rem] sm:text-[2.25rem] md:text-[2.55rem] text-[#EAE6DF]/85 leading-relaxed tracking-wide">
+                      {slide.subtitle}
+                    </p>
+                  </div>
+                ) : slide.kind === 'character' ? (
+                  (() => {
+                    const isG3Asset = slide.image.src.includes('g3_');
+                    const isY1Asset = slide.image.src.includes('y1_');
+                    const isY2Asset = slide.image.src.includes('y2_');
+                    const isR1Asset = slide.image.src.includes('r1_');
+                    const resolvedImgSrc = inMemoryUrls[slide.image.src] ?? slide.image.src;
+                    const imageSizeClass = isG3Asset
+                      ? 'h-[34vh] sm:h-[46vh] md:h-[58vh] max-w-full w-auto'
+                      : isY1Asset
+                        ? 'h-[36vh] sm:h-[48vh] md:h-[67vh] max-w-full w-auto'
+                        : isY2Asset
+                          ? 'h-[36vh] sm:h-[47vh] md:h-[59vh] max-w-full w-auto'
+                          : isR1Asset
+                            ? 'max-h-[36vh] sm:max-h-[46vh] md:max-h-[66vh] w-full max-w-full'
+                            : 'max-h-[32vh] sm:max-h-[42vh] md:max-h-[60vh] max-w-full w-auto';
+
+                    const imageEl = (
+                      <div
+                        className={`flex items-center justify-center ${
+                          slide.layout === 'text-left-image-right' ? 'order-2' : 'order-1'
+                        }`}
+                      >
+                        <img
+                          src={resolvedImgSrc}
+                          alt={slide.image.alt}
+                          referrerPolicy="no-referrer"
+                          draggable={false}
+                          style={{ borderColor: slidePalette.borderHex }}
+                          className={`rounded-sm border object-contain pointer-events-none select-none shadow-[0_18px_45px_rgba(0,0,0,0.28)] ${imageSizeClass}`}
+                        />
+                      </div>
+                    );
+
+                    const textEl = (
+                      <div
+                        className={`flex flex-col gap-5 sm:gap-6 text-left ${
+                          slide.layout === 'text-left-image-right' ? 'order-1' : 'order-2'
+                        }`}
+                      >
+                        {slide.header && slide.headerPlacement === 'above-text' && (
+                          <h2 className="font-redaction-35 text-[1.85rem] sm:text-[2.65rem] lg:text-[3.15rem] font-normal tracking-tight leading-[1.12] m-0">
+                            {slide.header}
+                          </h2>
+                        )}
+                        <div className="flex flex-col gap-4 sm:gap-6 font-josefin-slab font-medium text-[1.14rem] sm:text-[1.5rem] lg:text-[1.78rem] leading-[1.52] tracking-[0.008em]">
+                          {slide.paragraphs.map((paragraph, pIdx) => (
+                            <p key={pIdx} className="m-0">
+                              {paragraph}
+                            </p>
+                          ))}
+                        </div>
+                        {slide.quote && (
+                          <blockquote
+                            style={{
+                              borderColor: slidePalette.borderHex,
+                              color: slidePalette.mutedTextHex,
+                            }}
+                            className="m-0 mt-1 border-l-2 pl-4 sm:pl-5 font-josefin-slab italic font-medium text-[1.12rem] sm:text-[1.42rem] lg:text-[1.68rem] leading-[1.46]"
+                          >
+                            {slide.quote}
+                          </blockquote>
+                        )}
+                      </div>
+                    );
+
+                    return (
+                      <article
+                        style={{
+                          transform: isActiveSlide ? 'scale(1)' : 'scale(0.95)',
+                          transition: isDragging
+                            ? 'none'
+                            : 'transform 760ms cubic-bezier(0.22, 1, 0.36, 1)',
+                        }}
+                        className={`relative z-10 w-full px-6 sm:px-14 lg:px-20 pt-8 pb-10 sm:py-12 flex flex-col gap-5 sm:gap-8 text-left will-change-transform ${
+                          isR1Asset ? 'max-w-[1380px]' : 'max-w-[1300px]'
+                        }`}
+                      >
+                        {slide.header && slide.headerPlacement === 'top' && (
+                          <header className="flex items-baseline justify-start">
+                            <h2 className="font-redaction-35 text-[1.85rem] sm:text-[2.65rem] lg:text-[3.35rem] font-normal tracking-tight leading-[1.12] m-0">
+                              {slide.header}
+                            </h2>
+                          </header>
+                        )}
+                        <div
+                          className={`grid grid-cols-1 gap-6 sm:gap-9 md:gap-12 items-center ${
+                            isR1Asset ? 'md:grid-cols-[0.78fr_1.22fr]' : 'md:grid-cols-2 md:gap-14'
+                          }`}
+                        >
+                          {textEl}
+                          {imageEl}
+                        </div>
+                      </article>
+                    );
+                  })()
+                ) : slide.kind === 'gallery' ? (
+                  <div
+                    style={{
+                      color: slidePalette.textHex,
+                      transform: isActiveSlide ? 'scale(1)' : 'scale(0.95)',
+                      transition: isDragging
+                        ? 'none'
+                        : 'transform 760ms cubic-bezier(0.22, 1, 0.36, 1)',
+                    }}
+                    className="relative z-10 w-full max-w-[1380px] h-full max-h-full px-3 sm:px-6 lg:px-10 pt-9 pb-3 sm:pt-10 sm:pb-5 phone-landscape:!px-6 phone-landscape:!pt-8 phone-landscape:!pb-2 flex flex-col gap-2 sm:gap-3 phone-landscape:!gap-1.5 will-change-transform"
+                  >
+                    <header className="flex items-baseline justify-start shrink-0">
+                      <h2 className="font-redaction-35 text-[1.75rem] sm:text-[2.5rem] lg:text-[2.85rem] phone-landscape:!text-xl font-normal tracking-tight leading-tight m-0">
                         {slide.title}
                       </h2>
-                      <span
-                        className="font-mono-abyss font-medium text-xs sm:text-sm shrink-0"
-                        style={{ color: slidePalette.mutedTextHex }}
-                      >
-                        {String(slide.slideNumber).padStart(2, '0')} / {TOTAL_PRESENTATION_SLIDES}
-                      </span>
                     </header>
 
-                    <div className="flex flex-col gap-5 font-josefin-slab font-medium text-lg sm:text-[1.38rem] leading-[1.62] tracking-[0.01em]">
-                      {slide.paragraphs.map((paragraph, pIdx) => (
-                        <p key={pIdx} className="m-0">
-                          {paragraph}
-                        </p>
-                      ))}
+                    <div className="flex-1 min-h-0 flex items-center justify-center w-full overflow-hidden">
+                      <div
+                        data-testid="honorable-gallery-grid"
+                        className="flex flex-wrap md:flex-col items-center justify-center content-center gap-1.5 sm:gap-2.5 md:gap-3 phone-landscape:!gap-1.5 w-full h-full"
+                      >
+                        {[
+                          slide.images.slice(0, 5),
+                          slide.images.slice(5, 10),
+                          slide.images.slice(10, 14),
+                        ].map((rowItems, rowIdx) => (
+                          <div
+                            key={rowIdx}
+                            className="contents md:flex md:items-stretch md:justify-center md:gap-3 md:w-full"
+                          >
+                            {rowItems.map((item) => {
+                              const imgIdx = slide.images.indexOf(item);
+                              const resolvedSrc = inMemoryUrls[item.src] ?? item.src;
+                              return (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  data-no-drag
+                                  onClick={() => {
+                                    setHonorableSlideDirection(null);
+                                    setEnlargedHonorableIndex(imgIdx);
+                                  }}
+                                  aria-label={`Enlarge ${item.title} (${imgIdx + 1})`}
+                                  style={{
+                                    borderColor: slidePalette.borderHex,
+                                    backgroundColor: 'rgba(255, 253, 248, 0.78)',
+                                  }}
+                                  className="group cursor-zoom-in rounded-sm overflow-hidden border p-1 sm:p-1.5 phone-landscape:!p-0.5 hover:border-[#171512] hover:bg-white transition-all duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#171512] flex flex-col items-center justify-start shrink-0 w-[31.5%] sm:w-[23.5%] md:w-[calc((100%-3rem)/5)] md:max-w-[254px] phone-landscape:!w-[13%]"
+                                >
+                                  <div className="shrink-0 w-full h-[6.4vh] sm:h-[9.4vh] md:h-[min(140px,15.2vh)] phone-landscape:!h-[13vh] flex items-center justify-center overflow-hidden">
+                                    <img
+                                      src={resolvedSrc}
+                                      alt={item.alt}
+                                      referrerPolicy="no-referrer"
+                                      draggable={false}
+                                      className="rounded-sm max-h-full max-w-full w-auto h-auto object-contain pointer-events-none select-none transition-transform duration-200 group-hover:scale-[1.02]"
+                                    />
+                                  </div>
+                                  <span
+                                    style={{ color: slidePalette.textHex }}
+                                    className="mt-1 md:mt-1.5 flex-1 w-full px-0.5 flex items-center justify-center text-center font-josefin-slab font-bold text-[11.5px] sm:text-[13.5px] md:text-[15.5px] lg:text-[17px] phone-landscape:!text-[10px] leading-[1.16] tracking-[0.005em]"
+                                  >
+                                    {item.title}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                  </article>
-                </>
-              ) : (
-                <VideoSlideFrame
-                  slide={slide}
-                  resolvedVideoSrc={inMemoryUrls[slide.videoSrc] ?? slide.videoSrc}
-                  resolvedSubtitleSrc={
-                    slide.subtitleSrc ? (inMemoryUrls[slide.subtitleSrc] ?? slide.subtitleSrc) : undefined
-                  }
-                  isActive={idx === activeIndex}
-                  palette={slidePalette}
-                  onFinalVideoEnded={
-                    idx === FINAL_PRESENTATION_SLIDE_INDEX ? handleSlide12Ended : undefined
-                  }
-                />
-              )}
-            </section>
+                  </div>
+                ) : slide.kind === 'statement' ? (
+                  <div
+                    style={{
+                      color: slidePalette.textHex,
+                      transform: isActiveSlide ? 'scale(1)' : 'scale(0.95)',
+                      transition: isDragging
+                        ? 'none'
+                        : 'transform 760ms cubic-bezier(0.22, 1, 0.36, 1)',
+                    }}
+                    className="relative z-10 w-full max-w-6xl px-8 sm:px-16 flex items-center justify-center text-center will-change-transform"
+                  >
+                    <h2 className="font-redaction-35 text-[2.75rem] sm:text-[4.25rem] md:text-[5rem] lg:text-[5.75rem] font-normal tracking-tight leading-[1.08]">
+                      {slide.text}
+                    </h2>
+                  </div>
+                ) : slide.kind === 'purple-hero' ? (
+                  <div
+                    style={{
+                      color: slidePalette.textHex,
+                      transform: isActiveSlide ? 'scale(1)' : 'scale(0.95)',
+                      transition: isDragging
+                        ? 'none'
+                        : 'transform 760ms cubic-bezier(0.22, 1, 0.36, 1)',
+                    }}
+                    className="relative z-10 w-full max-w-[96vw] px-4 sm:px-10 py-6 flex flex-col items-center justify-center gap-4 sm:gap-6 will-change-transform"
+                  >
+                    <header className="w-full flex items-baseline justify-center text-center">
+                      <h2 className="font-redaction-35 text-[1.85rem] sm:text-[2.65rem] lg:text-[3.35rem] font-normal tracking-tight leading-[1.12] m-0">
+                        {slide.header}
+                      </h2>
+                    </header>
+                    <img
+                      src={inMemoryUrls[slide.image.src] ?? slide.image.src}
+                      alt={slide.image.alt}
+                      referrerPolicy="no-referrer"
+                      draggable={false}
+                      className="rounded-sm max-h-[68vh] sm:max-h-[75vh] md:max-h-[79vh] max-w-[94vw] w-auto object-contain pointer-events-none select-none"
+                    />
+                  </div>
+                ) : slide.kind === 'purple-duo' ? (
+                  <div
+                    style={{
+                      color: slidePalette.textHex,
+                      transform: isActiveSlide ? 'scale(1)' : 'scale(0.95)',
+                      transition: isDragging
+                        ? 'none'
+                        : 'transform 760ms cubic-bezier(0.22, 1, 0.36, 1)',
+                    }}
+                    className="relative z-10 w-full h-full px-2 sm:px-3 lg:px-4 pt-8 sm:pt-10 md:pt-12 pb-2 md:pb-0 flex flex-col items-center will-change-transform"
+                  >
+                    <div className="w-full grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 md:gap-3 items-start shrink-0">
+                      <div className="flex flex-col items-center justify-start gap-2 sm:gap-3 w-full">
+                        <h2 className="font-redaction-35 text-[2rem] sm:text-[2.75rem] lg:text-[3.35rem] font-normal tracking-tight leading-none text-center m-0">
+                          JOI
+                        </h2>
+                        <img
+                          src={inMemoryUrls[slide.leftImage.src] ?? slide.leftImage.src}
+                          alt={slide.leftImage.alt}
+                          referrerPolicy="no-referrer"
+                          draggable={false}
+                          className="rounded-sm w-auto max-w-full max-h-[28vh] sm:max-h-[34vh] md:max-h-none md:h-[min(64vh,27.2vw)] object-contain pointer-events-none select-none"
+                        />
+                      </div>
+                      <div className="flex flex-col items-center justify-start gap-2 sm:gap-3 w-full">
+                        <h2 className="font-redaction-35 text-[2rem] sm:text-[2.75rem] lg:text-[3.35rem] font-normal tracking-tight leading-none text-center m-0">
+                          K
+                        </h2>
+                        <img
+                          src={inMemoryUrls[slide.rightImage.src] ?? slide.rightImage.src}
+                          alt={slide.rightImage.alt}
+                          referrerPolicy="no-referrer"
+                          draggable={false}
+                          className="rounded-sm w-auto max-w-full max-h-[28vh] sm:max-h-[34vh] md:max-h-none md:h-[min(64vh,27.2vw)] object-contain pointer-events-none select-none"
+                        />
+                      </div>
+                    </div>
+                    <div className="w-full flex-1 flex items-center justify-center px-4">
+                      <p
+                        style={{ color: slidePalette.textHex }}
+                        className="m-0 font-josefin-slab italic font-medium text-[1.06rem] sm:text-[1.65rem] md:text-[2.05rem] leading-snug tracking-wide text-center"
+                      >
+                        {slide.quote}
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <VideoSlideFrame
+                    slide={slide}
+                    resolvedVideoSrc={inMemoryUrls[slide.videoSrc] ?? slide.videoSrc}
+                    resolvedSubtitleSrc={
+                      slide.subtitleSrc
+                        ? (inMemoryUrls[slide.subtitleSrc] ?? slide.subtitleSrc)
+                        : undefined
+                    }
+                    isActive={isActiveSlide}
+                    isPaused={isActiveSlide && isVideoPaused}
+                    globalVolume={globalVolume}
+                    palette={backdropPalette}
+                    onVideoReady={handleVideoPrewarmReady}
+                    onFinalVideoEnded={
+                      idx === FINAL_PRESENTATION_SLIDE_INDEX ? handleSlide12Ended : undefined
+                    }
+                  />
+                )}
+              </section>
+
+              {slide.kind === 'purple-hero' &&
+                PURPLE_DOWNWARD_SLIDES.map((downSlide: DownwardPurpleSlide) => {
+                  const isDownwardActive =
+                    phase === 'presenting' &&
+                    idx === activeIndex &&
+                    verticalDepth === downSlide.row;
+                  const isNearDownward =
+                    phase === 'presenting' &&
+                    activeIndex === idx &&
+                    Math.abs(downSlide.row - verticalDepth) <= 1;
+
+                  return (
+                    <section
+                      key={downSlide.id}
+                      aria-label={`Blade Runner 2049 scene ${downSlide.row} of ${PURPLE_DOWNWARD_SLIDES.length}`}
+                      aria-hidden={!isNearDownward ? 'true' : undefined}
+                      data-testid={`presentation-downward-${downSlide.row}`}
+                      style={{
+                        left: `${idx * 100}vw`,
+                        top: `${downSlide.row * 100}vh`,
+                        backgroundColor: 'transparent',
+                        visibility: isNearDownward ? 'visible' : 'hidden',
+                        pointerEvents: isNearDownward ? 'auto' : 'none',
+                        opacity: isDownwardActive ? 1 : isDragging ? 0.92 : 1,
+                        transition: isDragging
+                          ? 'none'
+                          : 'opacity 560ms cubic-bezier(0.22, 1, 0.36, 1)',
+                      }}
+                      className="absolute w-screen h-screen overflow-hidden flex items-center justify-center"
+                    >
+                      <img
+                        src={inMemoryUrls[downSlide.image.src] ?? downSlide.image.src}
+                        alt={downSlide.image.alt}
+                        referrerPolicy="no-referrer"
+                        draggable={false}
+                        className="w-[95vw] h-[94vh] object-contain pointer-events-none select-none rounded-sm"
+                      />
+                    </section>
+                  );
+                })}
+            </React.Fragment>
           );
         })}
       </div>
 
-      {/* Presentation-only Left / Right arrow controls */}
-      {canGoPrev && (
-        <button
-          type="button"
+      {/* Top-center hover zone + bare borderless auto-hiding global volume slider (0%..200%, 100% center) */}
+      <div
+        data-testid="presentation-volume-zone"
+        onMouseEnter={revealVolumeControl}
+        onMouseMove={revealVolumeControl}
+        onMouseLeave={() => {
+          const activeEl = document.activeElement as HTMLElement | null;
+          if (activeEl && volumeControlRef.current?.contains(activeEl)) {
+            activeEl.blur();
+          }
+        }}
+        onPointerDown={(e) => {
+          if (e.pointerType === 'touch') {
+            revealVolumeControl();
+          }
+        }}
+        style={{ isolation: 'isolate', transform: 'translate3d(-50%, 0, 0)' }}
+        className={`fixed top-0 left-1/2 z-[65] w-[min(90vw,280px)] h-14 flex items-start justify-center pt-4 ${
+          phase === 'presenting' ? 'pointer-events-auto' : 'pointer-events-none'
+        }`}
+      >
+        <div
+          ref={volumeControlRef}
+          data-testid="presentation-volume-control"
+          data-volume-control
           data-no-drag
-          aria-label="Previous slide"
-          onClick={() => goToSlide(activeIndex - 1)}
-          style={{
-            backgroundColor: activePalette.controlBgHex,
-            color: activePalette.controlTextHex,
-            borderColor: activePalette.controlTextHex,
+          data-visible={isVolumeVisible ? 'true' : 'false'}
+          onMouseEnter={revealVolumeControl}
+          onMouseMove={revealVolumeControl}
+          onPointerDown={(e) => {
+            e.stopPropagation();
           }}
-          className="fixed left-4 sm:left-6 bottom-6 sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2 z-50 w-11 h-11 sm:w-12 sm:h-12 border flex items-center justify-center backdrop-blur-sm hover:scale-105 transition-transform cursor-pointer focus-visible:outline focus-visible:outline-2"
-        >
-          <ChevronLeft className="w-6 h-6" aria-hidden="true" />
-        </button>
-      )}
-
-      {canGoNext && (
-        <button
-          type="button"
-          data-no-drag
-          aria-label="Next slide"
-          onClick={() => goToSlide(activeIndex + 1)}
           style={{
-            backgroundColor: activePalette.controlBgHex,
-            color: activePalette.controlTextHex,
-            borderColor: activePalette.controlTextHex,
+            backgroundColor: 'transparent',
+            color: liveBackdropPalette.textHex,
+            willChange: 'transform, opacity',
           }}
-          className="fixed right-4 sm:right-6 bottom-6 sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2 z-50 w-11 h-11 sm:w-12 sm:h-12 border flex items-center justify-center backdrop-blur-sm hover:scale-105 transition-transform cursor-pointer focus-visible:outline focus-visible:outline-2"
+          className={`flex items-center justify-center select-none ${
+            isVolumeVisible ? 'pointer-events-auto' : 'pointer-events-none'
+          }`}
         >
-          <ChevronRight className="w-6 h-6" aria-hidden="true" />
-        </button>
-      )}
+          <input
+            type="range"
+            tabIndex={isVolumeVisible ? 0 : -1}
+            data-no-drag
+            data-volume-control
+            aria-label="Global presentation volume"
+            min={0}
+            max={200}
+            step={1}
+            value={volumePercent}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              isSliderAdjustingRef.current = true;
+              clearVolumeHideTimer();
+              setIsVolumeVisible(true);
+            }}
+            onPointerUp={(e) => {
+              isSliderAdjustingRef.current = false;
+              scheduleVolumeAutoHide();
+              e.currentTarget.blur();
+            }}
+            onPointerCancel={(e) => {
+              isSliderAdjustingRef.current = false;
+              scheduleVolumeAutoHide();
+              e.currentTarget.blur();
+            }}
+            onFocus={revealVolumeControl}
+            onBlur={() => {
+              isSliderAdjustingRef.current = false;
+              scheduleVolumeAutoHide();
+            }}
+            onChange={(e) => {
+              handleGlobalVolumeChange(Number(e.target.value) / 100);
+            }}
+            style={
+              {
+                '--volume-ink': liveBackdropPalette.textHex,
+                '--volume-track': liveBackdropPalette.borderHex,
+                '--volume-pct': `${volumeTrackFillPct}%`,
+                '--volume-shadow': isVideoActive
+                  ? '0 1px 4px rgba(0, 0, 0, 0.9), 0 0 2px rgba(0, 0, 0, 0.85)'
+                  : 'none',
+              } as React.CSSProperties
+            }
+            className="presentation-volume-range w-44 sm:w-52"
+          />
+        </div>
+      </div>
 
-      {/* Slide 12 completion return button (appears 5s after video ends) */}
+      {/* Slide 18 completion buttons (appear together 5s after final video ends) */}
       {activeIndex === FINAL_PRESENTATION_SLIDE_INDEX && showReturnButton && (
-        <button
-          type="button"
+        <>
+          <button
+            type="button"
+            data-no-drag
+            data-testid="presentation-references-button"
+            aria-expanded={showReferences}
+            aria-controls="presentation-references-dialog"
+            disabled={isReturningToAbyss}
+            onClick={() => setShowReferences((prev) => !prev)}
+            style={{
+              backgroundColor: showReferences
+                ? liveBackdropPalette.controlTextHex
+                : liveBackdropPalette.controlBgHex,
+              color: showReferences
+                ? liveBackdropPalette.backgroundHex
+                : liveBackdropPalette.controlTextHex,
+              borderColor: liveBackdropPalette.controlTextHex,
+            }}
+            className="fixed bottom-6 left-6 sm:bottom-8 sm:left-10 z-50 min-h-[44px] px-5 py-2.5 border font-josefin-slab font-medium text-base sm:text-lg tracking-wide whitespace-nowrap shrink-0 backdrop-blur-sm hover:opacity-90 transition-colors cursor-pointer animate-abyss-button-in disabled:opacity-60 focus-visible:outline focus-visible:outline-2"
+          >
+            references
+          </button>
+
+          <button
+            type="button"
+            data-no-drag
+            data-testid="presentation-return-button"
+            disabled={isReturningToAbyss}
+            onClick={handleReturnToAbyssClick}
+            style={{
+              backgroundColor: liveBackdropPalette.controlBgHex,
+              color: liveBackdropPalette.controlTextHex,
+              borderColor: liveBackdropPalette.controlTextHex,
+            }}
+            className="fixed bottom-6 right-6 sm:bottom-8 sm:right-10 z-50 min-h-[44px] px-5 py-2.5 border font-josefin-slab font-medium text-base sm:text-lg tracking-wide whitespace-nowrap shrink-0 backdrop-blur-sm hover:opacity-90 transition-opacity cursor-pointer animate-abyss-button-in disabled:opacity-60 focus-visible:outline focus-visible:outline-2"
+          >
+            return to the abyss
+          </button>
+        </>
+      )}
+
+      {/* References overlay layered at z-[45] so both bottom buttons stay visible and clickable at z-50 */}
+      {activeIndex === FINAL_PRESENTATION_SLIDE_INDEX && showReturnButton && showReferences && (
+        <div
+          id="presentation-references-dialog"
+          role="dialog"
+          aria-modal="false"
+          aria-label="references"
+          data-testid="presentation-references-dialog"
           data-no-drag
-          disabled={isReturningToAbyss}
-          onClick={handleReturnToAbyssClick}
-          style={{
-            backgroundColor: activePalette.controlBgHex,
-            color: activePalette.controlTextHex,
-            borderColor: activePalette.controlTextHex,
-          }}
-          className="fixed bottom-6 right-6 sm:bottom-8 sm:right-10 z-50 min-h-[44px] px-5 py-2.5 border font-josefin-slab font-medium text-base sm:text-lg tracking-wide whitespace-nowrap shrink-0 backdrop-blur-sm hover:opacity-90 transition-opacity cursor-pointer animate-abyss-button-in disabled:opacity-60 focus-visible:outline focus-visible:outline-2"
+          onClick={() => setShowReferences(false)}
+          className="fixed inset-0 z-[45] bg-black/82 backdrop-blur-sm flex items-center justify-center px-4 sm:px-8 pt-10 pb-24"
         >
-          return to the abyss
-        </button>
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl max-h-full overflow-y-auto abyss-scroll border border-[#EAE6DF]/28 bg-[#050505]/95 text-[#EAE6DF] p-6 sm:p-8 shadow-[0_24px_70px_rgba(0,0,0,0.85)] animate-abyss-button-in"
+          >
+            <div className="flex items-center justify-between gap-4 border-b border-[#EAE6DF]/20 pb-4 mb-5 sm:mb-6">
+              <h2 className="font-redaction-35 text-2xl sm:text-4xl font-normal tracking-tight text-[#EAE6DF] m-0">
+                {PRESENTATION_REFERENCES.header}
+              </h2>
+              <button
+                type="button"
+                data-no-drag
+                onClick={() => setShowReferences(false)}
+                aria-label="Close references"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center border border-[#EAE6DF]/28 bg-black text-[#EAE6DF]/85 hover:text-[#EAE6DF] hover:border-[#EAE6DF]/85 transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#EAE6DF]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 sm:gap-8">
+              <div>
+                <h3 className="font-josefin-slab font-semibold text-lg sm:text-xl text-[#EAE6DF] tracking-wide m-0 mb-2.5">
+                  sources:
+                </h3>
+                <ul className="list-disc pl-5 m-0 flex flex-col gap-1.5 font-josefin-slab font-normal text-base sm:text-lg text-[#EAE6DF]/88 leading-snug">
+                  {PRESENTATION_REFERENCES.sources.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+
+              <div>
+                <h3 className="font-josefin-slab font-semibold text-lg sm:text-xl text-[#EAE6DF] tracking-wide m-0 mb-2.5">
+                  music used:
+                </h3>
+                <ul className="list-disc pl-5 m-0 flex flex-col gap-1.5 font-josefin-slab font-normal text-base sm:text-lg text-[#EAE6DF]/88 leading-snug">
+                  {PRESENTATION_REFERENCES.musicUsed.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {isReturningToAbyss && (
@@ -718,6 +1687,157 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
           aria-hidden="true"
           className="fixed inset-0 z-[60] bg-black pointer-events-none animate-abyss-curtain-in"
         />
+      )}
+
+      {phase === 'presenting' && enlargedHonorableImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Enlarged ${enlargedHonorableImage.alt}`}
+          data-testid="honorable-lightbox"
+          data-no-drag
+          style={{ touchAction: 'none' }}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            honorableSwipeStartXRef.current = e.clientX;
+          }}
+          onPointerUp={(e) => {
+            e.stopPropagation();
+            if (honorableSwipeStartXRef.current === null) return;
+            const dx = e.clientX - honorableSwipeStartXRef.current;
+            honorableSwipeStartXRef.current = null;
+            if (Math.abs(dx) > 28) {
+              suppressHonorableLightboxClickRef.current = performance.now() + 120;
+              if (dx < 0) {
+                goNextHonorable();
+              } else {
+                goPrevHonorable();
+              }
+            }
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (performance.now() < suppressHonorableLightboxClickRef.current) return;
+            closeHonorableLightbox();
+          }}
+          className="fixed inset-0 z-[75] bg-black flex items-center justify-center p-8 sm:p-14 select-none"
+        >
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              closeHonorableLightbox();
+            }}
+            data-no-drag
+            aria-label="Close enlarged honorable mention image"
+            className="absolute top-5 right-5 sm:top-8 sm:right-8 z-10 p-2.5 border border-[#EAE6DF]/30 bg-black text-[#EAE6DF]/85 hover:text-[#EAE6DF] hover:border-[#EAE6DF]/85 transition-colors cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#EAE6DF]"
+          >
+            <X className="w-6 h-6" />
+          </button>
+
+          <div
+            key={`${enlargedHonorableImage.id}-${honorableSlideDirection ?? 'open'}`}
+            onClick={(e) => e.stopPropagation()}
+            className={`flex flex-col items-center justify-center max-w-[90vw] max-h-[88vh] cursor-grab active:cursor-grabbing ${
+              honorableSlideDirection === 'next'
+                ? 'animate-slide-from-right'
+                : honorableSlideDirection === 'prev'
+                  ? 'animate-slide-from-left'
+                  : ''
+            }`}
+          >
+            <img
+              src={inMemoryUrls[enlargedHonorableImage.src] ?? enlargedHonorableImage.src}
+              alt={`${enlargedHonorableImage.alt} (enlarged)`}
+              referrerPolicy="no-referrer"
+              draggable={false}
+              className="rounded-sm max-w-[90vw] max-h-[80vh] w-auto h-auto object-contain border border-[#EAE6DF]/30 select-none pointer-events-none"
+            />
+            <p className="mt-3.5 mb-0 text-center font-josefin-slab font-medium text-xl sm:text-2xl text-[#EAE6DF]/95 tracking-wide select-none">
+              {enlargedHonorableImage.title}
+            </p>
+          </div>
+        </div>
+      )}
+        </div>
+      )}
+
+      {/* Dedicated Separate Loading Screen wrapped in an opaque black shield on top until all assets,
+          slide effects, audio tracks, fonts, and video decoders are loaded & warmed in memory */}
+      {phase === 'loading' && (
+        <div
+          role="region"
+          aria-label="loading presentation"
+          data-testid="presentation-loader"
+          data-ready={loadState.isReady ? 'true' : 'false'}
+          className="fixed inset-0 z-[80] w-screen h-screen bg-[#000000] select-none overflow-hidden"
+        >
+          <div
+            className={`relative w-full h-full bg-[#010502] text-[#C8FFD4] flex flex-col items-center justify-center px-6 overflow-hidden ${
+              isExitingLoader ? 'animate-matrix-exit pointer-events-none' : ''
+            }`}
+          >
+            <div className="absolute inset-0 animate-matrix-veil-in">
+              <MatrixRainCanvas />
+            </div>
+
+            <div className="relative z-10 w-full max-w-lg border border-[#00FF66]/45 bg-[#020A04]/90 backdrop-blur-sm p-6 sm:p-8 flex flex-col gap-6 shadow-[0_0_40px_rgba(0,255,102,0.16)] animate-matrix-card-in">
+              <div className="flex items-baseline justify-between gap-4 border-b border-[#00FF66]/30 pb-4">
+                <h2 className="font-redaction-35 text-2xl sm:text-4xl font-normal tracking-tight text-[#8BFFAF]">
+                  a special presentation
+                </h2>
+                <span className="font-mono-abyss text-xs sm:text-sm tabular-nums text-[#00FF66] shrink-0">
+                  {loadState.progressPercent}%
+                </span>
+              </div>
+
+              <div className="flex flex-col gap-2.5">
+                <div className="w-full h-2 border border-[#00FF66]/40 bg-[#00290F] overflow-hidden">
+                  <div
+                    style={{ width: `${loadState.progressPercent}%` }}
+                    className="h-full bg-[#00FF66] transition-[width] duration-200 ease-out"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-3 text-xs sm:text-sm font-mono-abyss tabular-nums text-[#96F5AC]">
+                  <span>
+                    {loadState.error
+                      ? loadState.error
+                      : loadState.isReady
+                        ? 'construct loaded into memory'
+                        : blobsDownloaded
+                          ? 'preparing effects & memory…'
+                          : 'loading construct into memory…'}
+                  </span>
+                  <span className="shrink-0 text-[#00FF66]">
+                    {loadState.completedCount}/{loadState.totalCount} · {loadedMb}/{totalMb}mb
+                  </span>
+                </div>
+              </div>
+
+              {loadState.error ? (
+                <button
+                  type="button"
+                  data-no-drag
+                  onClick={() => setLoadAttempt((n) => n + 1)}
+                  className="self-start min-h-[44px] px-6 py-2.5 border border-[#FF4258] bg-[#FF4258] text-[#050102] font-mono-abyss font-medium text-sm sm:text-base tracking-wide whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+                >
+                  retry loading
+                </button>
+              ) : loadState.isReady ? (
+                <button
+                  type="button"
+                  data-no-drag
+                  disabled={isExitingLoader}
+                  onClick={handleContinueToPresentation}
+                  className="self-start min-h-[48px] px-7 py-3 border border-[#00FF66] bg-[#00FF66] text-[#021206] font-mono-abyss font-medium text-base sm:text-lg tracking-wide whitespace-nowrap shrink-0 hover:bg-[#52FF94] transition-colors cursor-pointer disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+                >
+                  continue to presentation
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

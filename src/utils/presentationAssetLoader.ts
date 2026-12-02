@@ -275,9 +275,9 @@ export async function preloadPresentationAssets(
   const createdUrls: string[] = [];
 
   try {
-    // Load up to 2 assets concurrently with 6 MiB Range slices so sockets never starve
+    // Load up to 4 assets concurrently with 6 MiB Range slices so images, audio, and video load swiftly
     let cursor = 0;
-    const workerCount = Math.min(2, manifest.length);
+    const workerCount = Math.min(4, manifest.length);
 
     const runWorker = async () => {
       while (cursor < manifest.length) {

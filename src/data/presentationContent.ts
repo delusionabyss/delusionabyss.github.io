@@ -36,6 +36,12 @@ export const PRESENTATION_MUSIC_BY_THEME: Record<
     volume: computeNormalizedMusicVolume(-17.1),
     label: 'red section music',
   },
+  ivory: {
+    mp3Src: './assets/aistudio/January_2015_-_Nintendo_eShop_Music_c4353da0.mp3',
+    measuredLufs: -18.3,
+    volume: computeNormalizedMusicVolume(-18.3),
+    label: 'ivory gallery eshop music',
+  },
   magenta: {
     mp3Src: './assets/aistudio/purple_blade_runner_4f447316.mp3',
     measuredLufs: -8.3,
@@ -44,121 +50,522 @@ export const PRESENTATION_MUSIC_BY_THEME: Record<
   },
 };
 
-export interface PresentationTextSlide {
-  kind: 'text';
+export interface PresentationImageRef {
+  src: string;
+  mimeType: string;
+  alt: string;
+  width?: number;
+  height?: number;
+}
+
+export interface PresentationIntroSlide {
+  kind: 'intro';
   slideNumber: number;
   title: string;
+  subtitle: string;
+}
+
+export interface PresentationCharacterSlide {
+  kind: 'character';
+  slideNumber: number;
+  layout: 'text-left-image-right' | 'image-left-text-right';
+  header?: string;
+  headerPlacement?: 'above-text' | 'top';
   paragraphs: string[];
+  quote?: string;
+  image: PresentationImageRef;
 }
 
 export interface PresentationVideoSlide {
   kind: 'video';
   slideNumber: number;
   videoSrc: string;
-  /**
-   * Optional .srt or .vtt subtitle track path. SRT files are automatically
-   * converted into WebVTT on load.
-   */
   subtitleSrc?: string;
 }
 
-export type PresentationSlide = PresentationTextSlide | PresentationVideoSlide;
+export interface HonorableMentionItem {
+  id: string;
+  src: string;
+  mimeType: string;
+  title: string;
+  alt: string;
+}
+
+export const HONORABLE_MENTION_IMAGES: HonorableMentionItem[] = [
+  // First Row (5)
+  {
+    id: 'hm-1',
+    src: './assets/aistudio/defa48f3da4ca79d159d5b66fdf772a8_7d3b988b.jpeg',
+    mimeType: 'image/jpeg',
+    title: 'Jack and Rose - Titanic (1997)',
+    alt: 'Jack and Rose standing together on the ship bow',
+  },
+  {
+    id: 'hm-2',
+    src: './assets/aistudio/IMG_4d17bb3e-138b-48a6-9dc4-9933f9e02218_fc6d2b59.jpg',
+    mimeType: 'image/jpeg',
+    title: 'Nebunu La Jokuri 77777',
+    alt: 'Smiling man with cigarette sitting beside his laptop',
+  },
+  {
+    id: 'hm-3',
+    src: './assets/aistudio/IMG_c837d93f-c846-49c8-a361-af6d4c6fc59c_23c7c0a3.jpg',
+    mimeType: 'image/jpeg',
+    title: 'Patrick Bateman - American Psycho (2000)',
+    alt: 'Patrick Bateman listening quietly through headphones at his desk',
+  },
+  {
+    id: 'hm-4',
+    src: './assets/aistudio/IMG_98184736-2657-45ab-9f1b-9bfa8d43c918_27680211.jpg',
+    mimeType: 'image/jpeg',
+    title: 'Thelma & Louise (1991)',
+    alt: 'Thelma and Louise standing side by side outdoors',
+  },
+  {
+    id: 'hm-5',
+    src: './assets/aistudio/IMG_243e0791-f1e3-4349-aef7-11e439731ae3_5d5b6d77.jpg',
+    mimeType: 'image/jpeg',
+    title: 'Johnny Silverhand - Cyberpunk 2077',
+    alt: 'Johnny Silverhand looking ahead beneath open blue sky',
+  },
+  // Second Row (5)
+  {
+    id: 'hm-6',
+    src: './assets/aistudio/IMG_6bfe4d2d-4811-40f3-9a85-ecdf3ca64fe1_582909b8.jpg',
+    mimeType: 'image/jpeg',
+    title: 'Allison - The Breakfast Club (1985)',
+    alt: 'Allison Reynolds pointing playfully in her parka',
+  },
+  {
+    id: 'hm-7',
+    src: './assets/aistudio/Screenshot_20261106_075702_Instagram_922d9353.jpg',
+    mimeType: 'image/jpeg',
+    title: 'Alice Otsu',
+    alt: 'Alice Otsu beside an aquarium sea turtle',
+  },
+  {
+    id: 'hm-8',
+    src: './assets/aistudio/Screenshot_20261106_080718_Instagram_66bbc4a2.jpg',
+    mimeType: 'image/jpeg',
+    title: "Som 'Mafia Neagra' Andrei",
+    alt: 'Som Andrei on a sunset beach in a Vagabond shirt',
+  },
+  {
+    id: 'hm-9',
+    src: './assets/aistudio/Screenshot_from_2026-11-29_02-35-31_6166de66.png',
+    mimeType: 'image/png',
+    title: 'Tomasina Boyd - Tomboy (1985)',
+    alt: 'Tomasina Boyd smiling in a cap and white tank top holding a wrench',
+  },
+  {
+    id: 'hm-10',
+    src: './assets/aistudio/Screenshot_from_2026-11-29_02-05-04_edcc53f5.png',
+    mimeType: 'image/png',
+    title: 'Leeloo - The Fifth Element (1997)',
+    alt: 'Leeloo holding up her Multi Pass',
+  },
+  // Third Row (4)
+  {
+    id: 'hm-11',
+    src: './assets/aistudio/Screenshot_from_2026-11-27_22-07-22_f452668c.png',
+    mimeType: 'image/png',
+    title: 'Adrian and Rocky (1976)',
+    alt: 'Rocky and Adrian smiling together on an empty ice rink',
+  },
+  {
+    id: 'hm-12',
+    src: './assets/aistudio/Screenshot_from_2026-11-27_21-38-17_39688649.png',
+    mimeType: 'image/png',
+    title: 'Charlie - The Perks of Being a Wallflower (2012)',
+    alt: 'Charlie in a dark suit standing beside a vintage typewriter',
+  },
+  {
+    id: 'hm-13',
+    src: './assets/aistudio/elvirapresnologo_79936297.png',
+    mimeType: 'image/png',
+    title: 'Elvira (1988)',
+    alt: 'Elvira posing in black',
+  },
+  {
+    id: 'hm-14',
+    src: './assets/aistudio/IMG_f46cd8b3-8c7e-43f9-a23e-0e42291ad221_99245d53.png',
+    mimeType: 'image/png',
+    title: 'Iris - Companion (2025)',
+    alt: 'Iris in a light blue dress leaning against a shopping cart',
+  },
+];
+
+export interface PresentationGallerySlide {
+  kind: 'gallery';
+  slideNumber: number;
+  title: string;
+  images: HonorableMentionItem[];
+}
+
+export interface PresentationStatementSlide {
+  kind: 'statement';
+  slideNumber: number;
+  text: string;
+}
+
+export interface DownwardPurpleSlide {
+  row: number;
+  id: string;
+  image: PresentationImageRef;
+}
+
+export interface PresentationPurpleHeroSlide {
+  kind: 'purple-hero';
+  slideNumber: number;
+  header: string;
+  image: PresentationImageRef;
+  downwardSlides: DownwardPurpleSlide[];
+}
+
+export interface PresentationPurpleDuoSlide {
+  kind: 'purple-duo';
+  slideNumber: number;
+  header: string;
+  leftImage: PresentationImageRef;
+  rightImage: PresentationImageRef;
+  quote: string;
+}
+
+export type PresentationSlide =
+  | PresentationIntroSlide
+  | PresentationCharacterSlide
+  | PresentationGallerySlide
+  | PresentationStatementSlide
+  | PresentationPurpleHeroSlide
+  | PresentationPurpleDuoSlide
+  | PresentationVideoSlide;
+
+export const PURPLE_DOWNWARD_SLIDES: DownwardPurpleSlide[] = [
+  {
+    row: 1,
+    id: 'downward-neonK',
+    image: {
+      src: './assets/aistudio/neonK_2d68ac32.jpg',
+      mimeType: 'image/jpeg',
+      alt: 'Officer K standing beneath neon signs in the rain in Blade Runner 2049',
+      width: 2405,
+      height: 1548,
+    },
+  },
+  {
+    row: 2,
+    id: 'downward-techJOI',
+    image: {
+      src: './assets/aistudio/techJOI_52a2d661.png',
+      mimeType: 'image/png',
+      alt: 'Joi looking back in a fur coat beside glowing retro monitors',
+      width: 1425,
+      height: 942,
+    },
+  },
+  {
+    row: 3,
+    id: 'downward-junkyard',
+    image: {
+      src: './assets/aistudio/junkyard_1c43acc7.jpg',
+      mimeType: 'image/jpeg',
+      alt: 'Officer K standing across the vast rusted wasteland outside Los Angeles',
+      width: 1400,
+      height: 901,
+    },
+  },
+  {
+    row: 4,
+    id: 'downward-desert',
+    image: {
+      src: './assets/aistudio/desert_2e363a6a.png',
+      mimeType: 'image/png',
+      alt: 'Officer K walking beside his spinner in the orange desert haze of Las Vegas',
+      width: 1194,
+      height: 494,
+    },
+  },
+  {
+    row: 5,
+    id: 'downward-tree',
+    image: {
+      src: './assets/aistudio/tree_47549660.jpg',
+      mimeType: 'image/jpeg',
+      alt: 'Officer K standing beside the pale dead tree at Sapper Morton farm',
+      width: 1024,
+      height: 654,
+    },
+  },
+];
 
 export const PRESENTATION_SLIDES: PresentationSlide[] = [
   {
-    kind: 'text',
+    kind: 'intro',
     slideNumber: 1,
-    title: 'i. the quiet threshold',
-    paragraphs: [
-      'before a word settles onto the page, there is only the hum of a room that nobody else thinks to look inside. light pools gently across the floorboards, holding every half-remembered gesture in suspension until it decides to speak.',
-      'everything gathered here belongs to an afternoon that stretched slightly too long, where ordinary moments began to resemble small, private rituals waiting just beyond the frame.',
-    ],
+    title: 'characters',
+    subtitle: 'everyone does this, right?',
   },
+  // Green section (slides 2-4 + video 5)
   {
-    kind: 'text',
+    kind: 'character',
     slideNumber: 2,
-    title: 'ii. salt and flour',
+    layout: 'text-left-image-right',
+    header: 'Mitchie Torres - Camp Rock (2008)',
+    headerPlacement: 'top',
     paragraphs: [
-      'sometimes the first impression happens covered in dust, trying far too hard to pretend everything is under control while someone watches from across the doorway.',
-      'we keep a straight face, brush off our sleeves, and answer in the only voice available—hoping the awkwardness softens into something warmer once the air clears.',
+      'Mitchie is an ambitious and passionate teenager who discovers her confidence and identity through music.',
     ],
+    quote: `"Well, you'll never know if you don't try."`,
+    image: {
+      src: './assets/aistudio/g1_ac25e95c.jpg',
+      mimeType: 'image/jpeg',
+      alt: 'Mitchie Torres smiling softly outdoors in Camp Rock',
+      width: 736,
+      height: 798,
+    },
   },
   {
-    kind: 'video',
+    kind: 'character',
     slideNumber: 3,
-    videoSrc: './assets/aistudio/3_dbb45f74.mp4',
+    layout: 'image-left-text-right',
+    paragraphs: [
+      "at the beginning of the movie, mitchie tries her best to fit in, she does eventually, but later realizes she doesn't want to fit in. she becomes her own person.",
+    ],
+    image: {
+      src: './assets/aistudio/g2_25acc312.jpg',
+      mimeType: 'image/jpeg',
+      alt: 'Mitchie Torres and Caitlyn Gellar smiling together outdoors',
+      width: 2000,
+      height: 1333,
+    },
   },
   {
-    kind: 'text',
+    kind: 'character',
     slideNumber: 4,
-    title: 'iv. pale amber',
+    layout: 'image-left-text-right',
+    header: 'fun fact',
+    headerPlacement: 'above-text',
     paragraphs: [
-      'between one corridor and the next, memory edits out the hesitation and leaves only a bright, slightly embarrassing loop of what we wished we had said with greater ease.',
-      'everyone passes through the hallway as if they already know where they are going, yet half the weight of those conversations lives in the pause right before turning away.',
+      'Demi Lovato Holds a Brazilian jiu-jitsu blue belt. She actively trains in multiple combat sports, including boxing, kickboxing, and Muay Thai.',
     ],
-  },
-  {
-    kind: 'text',
-    slideNumber: 5,
-    title: 'v. paper afternoons',
-    paragraphs: [
-      'a borrowed pen stays inside a pocket long after the class bell has finished ringing. small favors carry an unreasonable gravity when nothing larger has been spoken aloud.',
-      'underneath the fluorescent lights, even the smallest exchange takes on the color of parchment, lingering well after the bell.',
-    ],
+    image: {
+      src: './assets/aistudio/g3_7f594e4f.jpg',
+      mimeType: 'image/jpeg',
+      alt: 'Demi Lovato smiling warmly at Camp Rock',
+      width: 224,
+      height: 224,
+    },
   },
   {
     kind: 'video',
+    slideNumber: 5,
+    videoSrc: './assets/aistudio/1_d3a0fcd5.mp4',
+  },
+  // Yellow / light orange section (slides 6-8 + video 9)
+  {
+    kind: 'character',
     slideNumber: 6,
-    videoSrc: './assets/aistudio/6_b52da229.mp4',
+    layout: 'text-left-image-right',
+    header: 'Michael Cera',
+    headerPlacement: 'top',
+    paragraphs: [
+      'Cera is an actor known for his awkward charm, and memorable performances.',
+    ],
+    quote: `"I don't want to blame it all on 9/11, but it certainly didn't help."`,
+    image: {
+      src: './assets/aistudio/y1_4915d031.jpg',
+      mimeType: 'image/jpeg',
+      alt: 'Michael Cera mid-leap outdoors at night wearing a red knit beanie',
+      width: 601,
+      height: 900,
+    },
   },
   {
-    kind: 'text',
+    kind: 'character',
     slideNumber: 7,
-    title: 'vii. in the dark theater',
+    layout: 'image-left-text-right',
     paragraphs: [
-      'from the center aisle, the faces behind you catch a flicker nobody sitting at the front ever bothers to witness. small details detach themselves from the story and belong solely to the person paying attention.',
-      'across red velvet rows, solitude stops feeling like an absence and starts acting like a secret vantage point.',
+      "all the characters he plays are very similar, it almost feels like he's playing himself wherever he gets cast. very self-aware.",
+      'he has that kind of fun/awkward quality to him. his way of being, paired with his sarcastic humor make for very funny situations.',
     ],
+    image: {
+      src: './assets/aistudio/y2_7f718302.jpg',
+      mimeType: 'image/jpeg',
+      alt: 'Michael Cera sitting inside a vintage convertible with sunglasses',
+      width: 300,
+      height: 376,
+    },
   },
   {
-    kind: 'text',
+    kind: 'character',
     slideNumber: 8,
-    title: 'viii. glass and water',
+    layout: 'image-left-text-right',
+    header: 'fun fact',
+    headerPlacement: 'above-text',
     paragraphs: [
-      'a spoon taps once against caramelized sugar, a flat stone skips across green canal water, and for half a heartbeat the entire city aligns around something delightfully trivial.',
-      'if fragility keeps someone indoors for twenty years, then curiosity is the only gentle instrument strong enough to reach across the courtyard.',
+      'Michael Cera refuses to own a smartphone. He avoids social media entirely and famously uses a basic flip phone, saying the constant connectivity of modern smartphones feels overwhelming.',
     ],
+    image: {
+      src: './assets/aistudio/y3_0c2f999c.jpg',
+      mimeType: 'image/jpeg',
+      alt: 'Michael Cera posing in a tiger graphic sweater with friends',
+      width: 624,
+      height: 569,
+    },
   },
   {
     kind: 'video',
     slideNumber: 9,
-    videoSrc: './assets/aistudio/9_eeaa2442.mp4',
+    videoSrc: './assets/aistudio/2_13e63b38.mp4',
   },
+  // Red section (slides 10-12 + video 13)
   {
-    kind: 'text',
+    kind: 'character',
     slideNumber: 10,
-    title: 'x. rain on concrete',
+    layout: 'text-left-image-right',
+    header: 'Amélie - (2001)',
+    headerPlacement: 'top',
     paragraphs: [
-      'when the apartment closes against gray rain, even projected light learns how to warm a cold table, set out supper, and hold a room together by sheer persistence.',
-      'there is always one small mercy waiting at the end of an ordinary shift—a match struck cleanly in the doorway, a quiet voice asking about your day.',
+      'Amélie is a shy, imaginative and attentive young woman who tries to live in the present moment.',
     ],
+    quote: `"I am nobody's little weasel"`,
+    image: {
+      src: './assets/aistudio/r1_0b5ff453.jpg',
+      mimeType: 'image/jpeg',
+      alt: 'Amélie smiling playfully while holding a spoon by her cheek',
+      width: 1600,
+      height: 900,
+    },
   },
   {
-    kind: 'text',
+    kind: 'character',
     slideNumber: 11,
-    title: 'xi. signal and tether',
+    layout: 'image-left-text-right',
     paragraphs: [
-      'nothing real has to stay bolted to a ceiling rail forever. once a threshold opens, even fragile things step into open weather just to feel what the air actually weighs.',
-      'let this final room settle before returning. what remains on the screen next will close the sequence on its own.',
+      'life is all about perspective, how you choose to see things. Amelie is a clear example of that for me.',
+      "you have control over your own life. i know it may sound stupid, but it's true, you can have a significant impact on your life, and the ones of the people around you. don't be afraid to take risks. make mistakes. learn and grow from them.",
     ],
+    image: {
+      src: './assets/aistudio/Screenshot_from_2026-12-01_05-22-28_5cd5eb42.png',
+      mimeType: 'image/png',
+      alt: 'Amélie peeking wide-eyed around a red doorway and curtain',
+      width: 1285,
+      height: 812,
+    },
+  },
+  {
+    kind: 'character',
+    slideNumber: 12,
+    layout: 'image-left-text-right',
+    header: 'fun fact',
+    headerPlacement: 'above-text',
+    paragraphs: [
+      'The well-known video game piracy website "FitGirl Repacks" uses a picture of Audrey Tautou from "Amélie" as its logo and website icon. That\'s how i found out about the movie.',
+    ],
+    image: {
+      src: './assets/aistudio/r3_20c6109c.png',
+      mimeType: 'image/png',
+      alt: 'Amélie standing beneath a red polka-dot umbrella in the rain',
+      width: 596,
+      height: 370,
+    },
   },
   {
     kind: 'video',
-    slideNumber: 12,
-    videoSrc: './assets/aistudio/12_70b79033.mp4',
+    slideNumber: 13,
+    videoSrc: './assets/aistudio/3_5874bfca.mp4',
+  },
+  // Ivory section (slides 14-15)
+  {
+    kind: 'gallery',
+    slideNumber: 14,
+    title: 'honorable mentions',
+    images: HONORABLE_MENTION_IMAGES,
+  },
+  {
+    kind: 'statement',
+    slideNumber: 15,
+    text: 'who do you relate to?',
+  },
+  // Purple section (slide 16 + 5 downwards, slide 17, video 18)
+  {
+    kind: 'purple-hero',
+    slideNumber: 16,
+    header: 'the world of blade runner 2049',
+    image: {
+      src: './assets/aistudio/JOIeverything_4fd7d3e8.png',
+      mimeType: 'image/png',
+      alt: 'Giant pink hologram of Joi reading Everything You Want to See',
+      width: 983,
+      height: 691,
+    },
+    downwardSlides: PURPLE_DOWNWARD_SLIDES,
+  },
+  {
+    kind: 'purple-duo',
+    slideNumber: 17,
+    header: 'JOI and K',
+    leftImage: {
+      src: './assets/aistudio/JOI_458c9f55.jpg',
+      mimeType: 'image/jpeg',
+      alt: 'Giant holographic Joi pointing toward Officer K across the neon bridge',
+      width: 1920,
+      height: 1080,
+    },
+    rightImage: {
+      src: './assets/aistudio/K_f0343873.png',
+      mimeType: 'image/png',
+      alt: 'Close portrait of Officer K bathed in purple and blue neon light',
+      width: 1217,
+      height: 700,
+    },
+    quote: '"To be born is to have a soul, I guess." - K',
+  },
+  {
+    kind: 'video',
+    slideNumber: 18,
+    videoSrc: './assets/aistudio/4_d388a10f.mp4',
   },
 ];
 
 export const PRESENTATION_VIDEO_URLS = PRESENTATION_SLIDES.filter(
   (s): s is PresentationVideoSlide => s.kind === 'video'
 ).map((s) => s.videoSrc);
+
+export const PRESENTATION_SLIDE_IMAGES: PresentationImageRef[] = PRESENTATION_SLIDES.flatMap(
+  (slide): PresentationImageRef[] => {
+    if (slide.kind === 'character') {
+      return [slide.image];
+    }
+    if (slide.kind === 'purple-hero') {
+      return [slide.image, ...slide.downwardSlides.map((d) => d.image)];
+    }
+    if (slide.kind === 'purple-duo') {
+      return [slide.leftImage, slide.rightImage];
+    }
+    return [];
+  }
+);
+
+export const PRESENTATION_REFERENCES = {
+  header: 'references',
+  sources: [
+    'Camp Rock (2008)',
+    'Superbad (2007)',
+    'Amélie (2001)',
+    'Blade Runner 2049 (2017)',
+    'Transformers (2007)',
+    'Google Images',
+    'Instagram',
+    'Google',
+  ],
+  musicUsed: [
+    'This Is Me (Instrumental)',
+    'Scott Pilgrim OST',
+    'Honor - Morning Star',
+    'Nintendo eShop - January 2015',
+    'VXLLAIN, VØJ, Narvent - Distant Echoes (Slowed + Reverb)',
+  ],
+} as const;
+
+

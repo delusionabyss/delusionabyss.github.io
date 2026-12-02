@@ -98,4 +98,9 @@ export const MORE_JULIA_IMAGES: JuliaGalleryItem[] = [
     src: './assets/aistudio/image__32__b8348f61.png',
     alt: 'Julia closed eyelid and eyelashes close-up render in Blender',
   },
+  {
+    id: 'julia-17',
+    src: './assets/aistudio/Screenshot_from_2026-11-27_20-12-10_17262cc5.png',
+    alt: 'Julia bunny suit winking with peace sign 3D render in Blender',
+  },
 ];

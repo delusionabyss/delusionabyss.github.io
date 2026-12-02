@@ -187,6 +187,38 @@ video::cue {
   }
 }
 
+@keyframes abyss-to-matrix-curtain {
+  0% {
+    opacity: 0;
+    background-color: #000000;
+  }
+  45% {
+    opacity: 0.92;
+    background-color: #000402;
+  }
+  100% {
+    opacity: 1;
+    background-color: #010502;
+  }
+}
+
+@keyframes matrix-scanline-sweep {
+  0% {
+    transform: translate3d(0, -12vh, 0);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.95;
+  }
+  85% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translate3d(0, 108vh, 0);
+    opacity: 0;
+  }
+}
+
 .animate-matrix-veil-in {
   animation: matrix-veil-in 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
@@ -211,14 +243,96 @@ video::cue {
   animation: abyss-curtain-in 420ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }
 
+.animate-abyss-to-matrix-curtain {
+  animation: abyss-to-matrix-curtain 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-matrix-scanline-sweep {
+  animation: matrix-scanline-sweep 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-matrix-veil-in,
   .animate-matrix-card-in,
   .animate-matrix-exit,
   .animate-presentation-enter,
   .animate-abyss-button-in,
-  .animate-abyss-curtain-in {
+  .animate-abyss-curtain-in,
+  .animate-abyss-to-matrix-curtain,
+  .animate-matrix-scanline-sweep {
     animation-duration: 1ms !important;
   }
+}
+
+.presentation-volume-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  border: 0;
+  outline: none;
+  margin: 0;
+  padding: 0;
+  height: 20px;
+  cursor: pointer;
+}
+
+.presentation-volume-range:focus,
+.presentation-volume-range:focus-visible {
+  outline: none;
+}
+
+.presentation-volume-range::-webkit-slider-runnable-track {
+  height: 2px;
+  border: 0;
+  box-shadow: var(--volume-shadow, none);
+  background: linear-gradient(
+    to right,
+    var(--volume-ink, #EAE6DF) 0%,
+    var(--volume-ink, #EAE6DF) var(--volume-pct, 50%),
+    var(--volume-track, rgba(234, 230, 223, 0.35)) var(--volume-pct, 50%),
+    var(--volume-track, rgba(234, 230, 223, 0.35)) 100%
+  );
+  transition: background 680ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.presentation-volume-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  margin-top: -4.5px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: var(--volume-shadow, none);
+  background-color: var(--volume-ink, #EAE6DF);
+  transition: transform 140ms ease, background-color 680ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.presentation-volume-range:hover::-webkit-slider-thumb,
+.presentation-volume-range:active::-webkit-slider-thumb,
+.presentation-volume-range:focus-visible::-webkit-slider-thumb {
+  transform: scale(1.25);
+}
+
+.presentation-volume-range::-moz-range-track {
+  height: 2px;
+  border: 0;
+  box-shadow: var(--volume-shadow, none);
+  background: var(--volume-track, rgba(234, 230, 223, 0.35));
+}
+
+.presentation-volume-range::-moz-range-progress {
+  height: 2px;
+  border: 0;
+  background: var(--volume-ink, #EAE6DF);
+}
+
+.presentation-volume-range::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: var(--volume-shadow, none);
+  background-color: var(--volume-ink, #EAE6DF);
 }
 

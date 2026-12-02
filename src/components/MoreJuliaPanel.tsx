@@ -100,7 +100,7 @@ export const MoreJuliaPanel: React.FC<MoreJuliaPanelProps> = ({ onReturn }) => {
                   alt={item.alt}
                   referrerPolicy="no-referrer"
                   draggable={false}
-                  className="rounded-sm max-h-[14vh] max-w-[18vw] sm:max-h-[16vh] sm:max-w-[16vw] md:max-h-[148px] md:max-w-[126px] min-[1025px]:!max-h-[min(156px,20vh)] min-[1025px]:!max-w-[126px] phone-landscape:!max-h-[27vh] phone-landscape:!max-w-[9.8vw] w-auto object-contain pointer-events-none select-none"
+                  className="rounded-sm max-h-[12.8vh] max-w-[18vw] sm:max-h-[15.5vh] sm:max-w-[16vw] md:max-h-[144px] md:max-w-[126px] min-[1025px]:!max-h-[min(156px,20vh)] min-[1025px]:!max-w-[126px] phone-landscape:!max-h-[27vh] phone-landscape:!max-w-[9.8vw] w-auto object-contain pointer-events-none select-none"
                 />
               </button>
             ))}
