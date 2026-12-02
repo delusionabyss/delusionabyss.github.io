@@ -25,7 +25,7 @@ import {
   VOLUME_SLIDER_IDLE_HIDE_MS,
   clampPresentationVolume,
   getBackdropPaletteForSlideIndex,
-  getInterpolatedPaletteForDrag,
+  getDragBackdropTarget,
   getPaletteForSlideIndex,
   getThemeForSlideIndex,
   isIntroSlideIndex,
@@ -42,6 +42,7 @@ import {
 } from '../utils/presentationAssetLoader';
 import { presentationMusic } from '../utils/presentationAudio';
 import { soundEngine } from '../utils/soundEngine';
+import { buildCachedPresentationImages } from '../utils/presentationImageCache';
 import {
   clearSlideAtmosphereCache,
   warmSlideAtmosphereCache,
@@ -309,7 +310,7 @@ const VideoSlideFrame: React.FC<VideoSlideFrameProps> = React.memo(({
         src={resolvedVideoSrc}
         data-volume-gain={clampPresentationVolume(globalVolume).toFixed(2)}
         data-paused={isPaused ? 'true' : 'false'}
-        preload={isActive ? 'auto' : 'metadata'}
+        preload="auto"
         playsInline
         disablePictureInPicture
         controlsList="nodownload noplaybackrate noremoteplayback nofullscreen"
@@ -410,8 +411,12 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
   }));
 
   const [inMemoryUrls, setInMemoryUrls] = useState<Record<string, string>>({});
+  const [cachedSlideUrls, setCachedSlideUrls] = useState<Record<string, string>>({});
+  const [cachedThumbUrls, setCachedThumbUrls] = useState<Record<string, string>>({});
   const [blobsDownloaded, setBlobsDownloaded] = useState<boolean>(false);
   const objectUrlsRef = useRef<string[]>([]);
+  const cachedObjectUrlsRef = useRef<string[]>([]);
+  const pinnedImagesRef = useRef<HTMLImageElement[]>([]);
   const readyVideosSetRef = useRef<Set<number>>(new Set());
   const videoWarmWaitersRef = useRef<Array<() => void>>([]);
 
@@ -437,6 +442,21 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
   );
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const backdropBaseRef = useRef<HTMLDivElement | null>(null);
+  const backdropOverlayRef = useRef<HTMLDivElement | null>(null);
+  const backdropColorRef = useRef<string>(getBackdropPaletteForSlideIndex(0, 0).backgroundHex);
+  const backdropFadeAnimRef = useRef<Animation | null>(null);
+  const dragBackdropStateRef = useRef<{
+    active: boolean;
+    baseHex: string;
+    targetHex: string;
+    progress: number;
+  }>({
+    active: false,
+    baseHex: getBackdropPaletteForSlideIndex(0, 0).backgroundHex,
+    targetHex: getBackdropPaletteForSlideIndex(0, 0).backgroundHex,
+    progress: 0,
+  });
   const trackRef = useRef<HTMLDivElement | null>(null);
   const dragOffsetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const dragRafRef = useRef<number>(0);
@@ -484,6 +504,15 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
       }
     }
     objectUrlsRef.current = [];
+    for (const url of cachedObjectUrlsRef.current) {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        // Ignore
+      }
+    }
+    cachedObjectUrlsRef.current = [];
+    pinnedImagesRef.current = [];
   }, []);
 
   const clearEndTimer = useCallback(() => {
@@ -691,12 +720,29 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
         // Pre-bake compact atmosphere canvas effects & particle pools synchronously for current viewport
         warmSlideAtmosphereCache(window.innerWidth, window.innerHeight);
 
-        await Promise.all([
+        const [, , imageCache] = await Promise.all([
           warmPresentationFonts(),
           presentationMusic.warmThemes(urlMap),
+          buildCachedPresentationImages(
+            PRESENTATION_SLIDE_IMAGES,
+            HONORABLE_MENTION_IMAGES,
+            urlMap,
+            window.innerWidth,
+            window.innerHeight,
+            controller.signal
+          ),
         ]);
 
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted) {
+          for (const url of imageCache.createdObjectUrls) URL.revokeObjectURL(url);
+          return;
+        }
+
+        cachedObjectUrlsRef.current = imageCache.createdObjectUrls;
+        pinnedImagesRef.current = imageCache.pinnedImages;
+        setCachedSlideUrls(imageCache.slideUrls);
+        setCachedThumbUrls(imageCache.thumbUrls);
+
         setLoadState((prev) => ({
           ...prev,
           progressPercent: 100,
@@ -884,7 +930,68 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // Zero-re-render pointer drag: updates track transform & backdrop color directly via rAF
+  // Pure compositor-thread opacity crossfade for full-screen backdrop color transitions (zero CPU paint)
+  useLayoutEffect(() => {
+    const nextHex = getBackdropPaletteForSlideIndex(activeIndex, verticalDepth).backgroundHex;
+    const prevHex = backdropColorRef.current;
+    backdropColorRef.current = nextHex;
+
+    const baseEl = backdropBaseRef.current;
+    const overlayEl = backdropOverlayRef.current;
+    if (!baseEl || !overlayEl) return;
+
+    const dragSnapshot = dragBackdropStateRef.current;
+    dragBackdropStateRef.current.active = false;
+
+    if (prevHex === nextHex) {
+      if (!dragSnapshot.active) {
+        baseEl.style.backgroundColor = nextHex;
+        overlayEl.style.opacity = '0';
+      }
+      return;
+    }
+
+    backdropFadeAnimRef.current?.cancel();
+    backdropFadeAnimRef.current = null;
+
+    const startOpacity =
+      dragSnapshot.active && dragSnapshot.targetHex === nextHex ? dragSnapshot.progress : 0;
+
+    baseEl.style.backgroundColor = prevHex;
+    overlayEl.style.backgroundColor = nextHex;
+
+    if (typeof overlayEl.animate === 'function') {
+      const anim = overlayEl.animate(
+        [{ opacity: startOpacity }, { opacity: 1 }],
+        {
+          duration: 640,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          fill: 'forwards',
+        }
+      );
+      backdropFadeAnimRef.current = anim;
+      anim.onfinish = () => {
+        if (backdropFadeAnimRef.current !== anim) return;
+        backdropFadeAnimRef.current = null;
+        if (backdropBaseRef.current) {
+          backdropBaseRef.current.style.backgroundColor = nextHex;
+        }
+        if (backdropOverlayRef.current) {
+          backdropOverlayRef.current.style.opacity = '0';
+        }
+        try {
+          anim.cancel();
+        } catch {
+          // Ignore
+        }
+      };
+    } else {
+      baseEl.style.backgroundColor = nextHex;
+      overlayEl.style.opacity = '0';
+    }
+  }, [activeIndex, verticalDepth]);
+
+  // Zero-re-render pointer drag: updates track transform & GPU-only backdrop opacity directly via rAF
   useEffect(() => {
     if (phase !== 'presenting') return;
 
@@ -896,18 +1003,32 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
         track.style.transition = 'none';
         track.style.transform = `translate3d(calc(${-activeIndex * 100}vw + ${x}px), calc(${-verticalDepth * 100}vh + ${y}px), 0)`;
       }
-      const container = containerRef.current;
-      if (container) {
-        container.style.transition = 'none';
-        const morphed = getInterpolatedPaletteForDrag(
-          activeIndex,
-          x,
-          viewportSize.width,
-          verticalDepth,
-          y,
-          viewportSize.height
-        );
-        container.style.backgroundColor = morphed.backgroundHex;
+
+      const dragTarget = getDragBackdropTarget(
+        activeIndex,
+        x,
+        viewportSize.width,
+        verticalDepth,
+        y,
+        viewportSize.height
+      );
+      dragBackdropStateRef.current = {
+        active: true,
+        baseHex: dragTarget.baseHex,
+        targetHex: dragTarget.targetHex,
+        progress: dragTarget.progress,
+      };
+      backdropFadeAnimRef.current?.cancel();
+      backdropFadeAnimRef.current = null;
+
+      if (backdropBaseRef.current && backdropOverlayRef.current) {
+        if (backdropBaseRef.current.style.backgroundColor !== dragTarget.baseHex) {
+          backdropBaseRef.current.style.backgroundColor = dragTarget.baseHex;
+        }
+        if (backdropOverlayRef.current.style.backgroundColor !== dragTarget.targetHex) {
+          backdropOverlayRef.current.style.backgroundColor = dragTarget.targetHex;
+        }
+        backdropOverlayRef.current.style.opacity = dragTarget.progress.toFixed(3);
       }
     };
 
@@ -962,17 +1083,35 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
         track.style.transition = 'transform 680ms cubic-bezier(0.22, 1, 0.36, 1)';
         track.style.transform = `translate3d(${-nextCoord.activeIndex * 100}vw, ${-nextCoord.verticalDepth * 100}vh, 0)`;
       }
-      const container = containerRef.current;
-      if (container) {
-        container.style.transition = 'background-color 640ms cubic-bezier(0.22, 1, 0.36, 1)';
-        container.style.backgroundColor = getBackdropPaletteForSlideIndex(
-          nextCoord.activeIndex,
-          nextCoord.verticalDepth
-        ).backgroundHex;
-      }
 
       if (dRow !== 0 || dCol !== 0) {
         stepCoord(dRow, dCol);
+      } else if (dragBackdropStateRef.current.active) {
+        const startProgress = dragBackdropStateRef.current.progress;
+        dragBackdropStateRef.current.active = false;
+        const overlayEl = backdropOverlayRef.current;
+        if (overlayEl && typeof overlayEl.animate === 'function' && startProgress > 0) {
+          backdropFadeAnimRef.current?.cancel();
+          const anim = overlayEl.animate(
+            [{ opacity: startProgress }, { opacity: 0 }],
+            { duration: 480, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
+          );
+          backdropFadeAnimRef.current = anim;
+          anim.onfinish = () => {
+            if (backdropFadeAnimRef.current !== anim) return;
+            backdropFadeAnimRef.current = null;
+            if (backdropOverlayRef.current) {
+              backdropOverlayRef.current.style.opacity = '0';
+            }
+            try {
+              anim.cancel();
+            } catch {
+              // Ignore
+            }
+          };
+        } else if (overlayEl) {
+          overlayEl.style.opacity = '0';
+        }
       }
     };
 
@@ -1066,16 +1205,27 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
           onPointerDown={handleContainerPointerDown}
           onWheel={handleWheel}
           style={{
-            backgroundColor: liveBackdropPalette.backgroundHex,
+            backgroundColor: 'transparent',
             color: liveBackdropPalette.textHex,
             visibility: phase === 'presenting' ? 'visible' : 'hidden',
             pointerEvents: phase === 'presenting' ? 'auto' : 'none',
-            transition: 'background-color 640ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
           className={`relative w-full h-full overflow-hidden select-none cursor-grab active:cursor-grabbing ${
             phase === 'presenting' ? 'animate-presentation-enter' : ''
           }`}
         >
+      {/* Pure GPU compositor backdrop layers (zero CPU background-color repaints during transitions) */}
+      <div
+        ref={backdropBaseRef}
+        aria-hidden="true"
+        className="absolute inset-0 z-0 pointer-events-none select-none bg-[#000000]"
+      />
+      <div
+        ref={backdropOverlayRef}
+        aria-hidden="true"
+        className="absolute inset-0 z-0 pointer-events-none select-none will-change-[opacity] opacity-0"
+      />
+
       {/* Shared persistent section atmosphere with 2D parallax */}
       <SlideAtmosphereCanvas
         theme={activeSectionTheme}
@@ -1096,22 +1246,22 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
         dragOffsetRef={dragOffsetRef}
       />
 
-      {/* Full in-memory 2D slide track */}
+      {/* Viewport-sized 2D slide track with windowed slide mounting (no oversized 1800vw compositor layer) */}
       <div
         ref={trackRef}
         style={{
-          width: `${TOTAL_PRESENTATION_SLIDES * 100}vw`,
           transform: `translate3d(${-activeIndex * 100}vw, ${-verticalDepth * 100}vh, 0)`,
           transition: 'transform 680ms cubic-bezier(0.22, 1, 0.36, 1)',
         }}
-        className="relative z-10 h-full will-change-transform"
+        className="relative z-10 w-screen h-screen will-change-transform"
       >
         {PRESENTATION_SLIDES.map((slide: PresentationSlide, idx: number) => {
           const isActiveSlide = phase === 'presenting' && idx === activeIndex && verticalDepth === 0;
           const isNearActive =
-            phase === 'presenting' &&
             shouldMountSlideInWindow(idx, activeIndex, 1) &&
             (verticalDepth === 0 || idx === PURPLE_ONE_SLIDE_INDEX);
+          if (!isNearActive) return null;
+
           const slidePalette = getPaletteForSlideIndex(idx);
           const backdropPalette = getBackdropPaletteForSlideIndex(idx, 0);
 
@@ -1119,14 +1269,12 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
             <React.Fragment key={slide.slideNumber}>
               <section
                 aria-label={`Presentation slide ${slide.slideNumber} of ${TOTAL_PRESENTATION_SLIDES}`}
-                aria-hidden={!isNearActive ? 'true' : undefined}
+                aria-hidden={phase !== 'presenting' ? 'true' : undefined}
                 data-testid={`presentation-slide-${slide.slideNumber}`}
                 style={{
                   left: `${idx * 100}vw`,
                   backgroundColor: 'transparent',
                   color: isActiveSlide ? backdropPalette.textHex : slidePalette.textHex,
-                  visibility: isNearActive ? 'visible' : 'hidden',
-                  pointerEvents: isNearActive ? 'auto' : 'none',
                   opacity: isActiveSlide ? 1 : 0.92,
                   transition: 'opacity 480ms cubic-bezier(0.22, 1, 0.36, 1)',
                 }}
@@ -1168,7 +1316,10 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                     const isY1Asset = slide.image.src.includes('y1_');
                     const isY2Asset = slide.image.src.includes('y2_');
                     const isR1Asset = slide.image.src.includes('r1_');
-                    const resolvedImgSrc = inMemoryUrls[slide.image.src] ?? slide.image.src;
+                    const resolvedImgSrc =
+                      cachedSlideUrls[slide.image.src] ??
+                      inMemoryUrls[slide.image.src] ??
+                      slide.image.src;
                     const imageSizeClass = isG3Asset
                       ? 'h-[34vh] sm:h-[46vh] md:h-[58vh] max-w-full w-auto'
                       : isY1Asset
@@ -1286,7 +1437,8 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                           >
                             {rowItems.map((item) => {
                               const imgIdx = slide.images.indexOf(item);
-                              const resolvedSrc = inMemoryUrls[item.src] ?? item.src;
+                              const resolvedSrc =
+                                cachedThumbUrls[item.src] ?? inMemoryUrls[item.src] ?? item.src;
                               return (
                                 <button
                                   key={item.id}
@@ -1352,7 +1504,11 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                       </h2>
                     </header>
                     <img
-                      src={inMemoryUrls[slide.image.src] ?? slide.image.src}
+                      src={
+                        cachedSlideUrls[slide.image.src] ??
+                        inMemoryUrls[slide.image.src] ??
+                        slide.image.src
+                      }
                       alt={slide.image.alt}
                       decoding="async"
                       referrerPolicy="no-referrer"
@@ -1373,7 +1529,11 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                           JOI
                         </h2>
                         <img
-                          src={inMemoryUrls[slide.leftImage.src] ?? slide.leftImage.src}
+                          src={
+                            cachedSlideUrls[slide.leftImage.src] ??
+                            inMemoryUrls[slide.leftImage.src] ??
+                            slide.leftImage.src
+                          }
                           alt={slide.leftImage.alt}
                           decoding="async"
                           referrerPolicy="no-referrer"
@@ -1386,7 +1546,11 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                           K
                         </h2>
                         <img
-                          src={inMemoryUrls[slide.rightImage.src] ?? slide.rightImage.src}
+                          src={
+                            cachedSlideUrls[slide.rightImage.src] ??
+                            inMemoryUrls[slide.rightImage.src] ??
+                            slide.rightImage.src
+                          }
                           alt={slide.rightImage.alt}
                           decoding="async"
                           referrerPolicy="no-referrer"
@@ -1432,29 +1596,31 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                     idx === activeIndex &&
                     verticalDepth === downSlide.row;
                   const isNearDownward =
-                    phase === 'presenting' &&
                     activeIndex === idx &&
                     Math.abs(downSlide.row - verticalDepth) <= 1;
+                  if (!isNearDownward) return null;
 
                   return (
                     <section
                       key={downSlide.id}
                       aria-label={`Blade Runner 2049 scene ${downSlide.row} of ${PURPLE_DOWNWARD_SLIDES.length}`}
-                      aria-hidden={!isNearDownward ? 'true' : undefined}
+                      aria-hidden={phase !== 'presenting' ? 'true' : undefined}
                       data-testid={`presentation-downward-${downSlide.row}`}
                       style={{
                         left: `${idx * 100}vw`,
                         top: `${downSlide.row * 100}vh`,
                         backgroundColor: 'transparent',
-                        visibility: isNearDownward ? 'visible' : 'hidden',
-                        pointerEvents: isNearDownward ? 'auto' : 'none',
                         opacity: isDownwardActive ? 1 : 0.92,
                         transition: 'opacity 480ms cubic-bezier(0.22, 1, 0.36, 1)',
                       }}
                       className="absolute w-screen h-screen overflow-hidden flex items-center justify-center"
                     >
                       <img
-                        src={inMemoryUrls[downSlide.image.src] ?? downSlide.image.src}
+                        src={
+                          cachedSlideUrls[downSlide.image.src] ??
+                          inMemoryUrls[downSlide.image.src] ??
+                          downSlide.image.src
+                        }
                         alt={downSlide.image.alt}
                         decoding="async"
                         referrerPolicy="no-referrer"

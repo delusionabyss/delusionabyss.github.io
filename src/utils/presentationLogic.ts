@@ -358,6 +358,57 @@ export function getInterpolatedPaletteForDrag(
 }
 
 /**
+ * Returns the adjacent slide/panel backdrop hex and normalized [0, 1] blend
+ * progress for pointer drags so the UI can crossfade full-screen colors on
+ * the GPU via compositor-only `opacity` without per-frame CPU repaints.
+ */
+export function getDragBackdropTarget(
+  activeIndex: number,
+  dragOffsetPx: number,
+  viewportWidth: number,
+  verticalDepth = 0,
+  dragOffsetYPx = 0,
+  viewportHeight = 900
+): { baseHex: string; targetHex: string; progress: number } {
+  const safeCol = clampPresentationSlideIndex(activeIndex);
+  const safeRow = clampVerticalDepth(safeCol, verticalDepth);
+  const baseHex = getBackdropPaletteForSlideIndex(safeCol, safeRow).backgroundHex;
+
+  if (
+    safeCol === PURPLE_ONE_SLIDE_INDEX &&
+    Math.abs(dragOffsetYPx) >= Math.abs(dragOffsetPx) &&
+    Math.abs(dragOffsetYPx) >= 1 &&
+    viewportHeight > 0
+  ) {
+    const neighborRow = clampVerticalDepth(
+      safeCol,
+      safeRow + (dragOffsetYPx < 0 ? 1 : -1)
+    );
+    if (neighborRow === safeRow) {
+      return { baseHex, targetHex: baseHex, progress: 0 };
+    }
+    const targetHex = getBackdropPaletteForSlideIndex(safeCol, neighborRow).backgroundHex;
+    const progress = Math.max(0, Math.min(1, Math.abs(dragOffsetYPx) / (viewportHeight * 0.55)));
+    return { baseHex, targetHex, progress };
+  }
+
+  if (safeRow !== 0 || Math.abs(dragOffsetPx) < 1 || viewportWidth <= 0) {
+    return { baseHex, targetHex: baseHex, progress: 0 };
+  }
+
+  const neighborIndex = clampPresentationSlideIndex(
+    safeCol + (dragOffsetPx < 0 ? 1 : -1)
+  );
+  if (neighborIndex === safeCol) {
+    return { baseHex, targetHex: baseHex, progress: 0 };
+  }
+
+  const targetHex = getBackdropPaletteForSlideIndex(neighborIndex, 0).backgroundHex;
+  const progress = Math.max(0, Math.min(1, Math.abs(dragOffsetPx) / (viewportWidth * 0.55)));
+  return { baseHex, targetHex, progress };
+}
+
+/**
  * Only colored text slides (indices 1, 2, 4, 5, 7, 8, 10, 11) play section
  * background music; the pure black opening slide and video slides silence it.
  */

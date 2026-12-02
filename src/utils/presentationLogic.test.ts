@@ -335,3 +335,48 @@ test('global volume helpers clamp safely to [0, 2] and scale track loudness up t
   assert.equal(computeEffectiveAudioVolume(1.3804, 1), 1.3804);
   assert.equal(computeEffectiveAudioVolume(1.3804, 2), 2.7608);
 });
+
+test('getDragBackdropTarget returns baseHex, adjacent targetHex, and clamped opacity progress for GPU crossfading', async () => {
+  const { getDragBackdropTarget } = await import('./presentationLogic');
+
+  assert.deepEqual(getDragBackdropTarget(0, 200, 1000), {
+    baseHex: '#000000',
+    targetHex: '#000000',
+    progress: 0,
+  });
+
+  const horiz = getDragBackdropTarget(0, -275, 1000);
+  assert.equal(horiz.baseHex, '#000000');
+  assert.equal(horiz.targetHex, '#24352B');
+  assert.equal(Number(horiz.progress.toFixed(2)), 0.5);
+
+  const vert = getDragBackdropTarget(PURPLE_ONE_SLIDE_INDEX, 0, 1440, 0, -247.5, 900);
+  assert.equal(vert.baseHex, '#46225E');
+  assert.equal(vert.targetHex, '#15202B');
+  assert.equal(Number(vert.progress.toFixed(2)), 0.5);
+});
+
+test('computeCachedImageDimensions preserves aspect ratio, avoids upscaling, and handles invalid inputs', async () => {
+  const { computeCachedImageDimensions } = await import('./presentationImageCache');
+
+  assert.deepEqual(computeCachedImageDimensions(800, 600, 1200), {
+    width: 800,
+    height: 600,
+    shouldResize: false,
+  });
+  assert.deepEqual(computeCachedImageDimensions(2560, 1440, 400), {
+    width: 400,
+    height: 225,
+    shouldResize: true,
+  });
+  assert.deepEqual(computeCachedImageDimensions(900, 1800, 900), {
+    width: 450,
+    height: 900,
+    shouldResize: true,
+  });
+  assert.deepEqual(computeCachedImageDimensions(0, -10, 400), {
+    width: 1,
+    height: 1,
+    shouldResize: false,
+  });
+});

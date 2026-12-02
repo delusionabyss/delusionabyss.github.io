@@ -76,9 +76,13 @@ export const SlideAtmosphereCanvas: React.FC<SlideAtmosphereCanvasProps> = ({
       width = Math.max(1, window.innerWidth);
       height = Math.max(1, window.innerHeight);
       // 1:1 CSS pixel buffer cuts Bay Trail / low-end GPU fill-rate by up to 2.25x
-      // while DOM typography & photos remain full native DPI
-      canvas.width = width;
-      canvas.height = height;
+      // while DOM typography & photos remain full native DPI.
+      // Only resize the backing store when viewport dimensions actually change so
+      // theme switches never destroy and reallocate the full-screen GPU texture.
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       getOrBakeSlideAtmosphereCache(width, height);
       if (resetPhase) {
