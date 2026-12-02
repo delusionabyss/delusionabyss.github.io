@@ -1199,8 +1199,10 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                           alt={slide.image.alt}
                           referrerPolicy="no-referrer"
                           draggable={false}
-                          style={{ borderColor: slidePalette.borderHex }}
-                          className={`rounded-sm border object-contain pointer-events-none select-none shadow-[0_18px_45px_rgba(0,0,0,0.28)] ${imageSizeClass}`}
+                          style={isG3Asset ? undefined : { borderColor: slidePalette.borderHex }}
+                          className={`rounded-sm object-contain pointer-events-none select-none ${
+                            isG3Asset ? '' : 'border shadow-[0_18px_45px_rgba(0,0,0,0.28)]'
+                          } ${imageSizeClass}`}
                         />
                       </div>
                     );
