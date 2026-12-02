@@ -1278,18 +1278,20 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                         ? 'none'
                         : 'transform 760ms cubic-bezier(0.22, 1, 0.36, 1)',
                     }}
-                    className="relative z-10 w-full max-w-[1380px] h-full max-h-full px-3 sm:px-6 lg:px-10 pt-9 pb-3 sm:pt-10 sm:pb-5 phone-landscape:!px-6 phone-landscape:!pt-8 phone-landscape:!pb-2 flex flex-col gap-2 sm:gap-3 phone-landscape:!gap-1.5 will-change-transform"
+                    className="relative z-10 w-full max-w-[1380px] h-full max-h-full px-3 sm:px-6 lg:px-10 phone-landscape:!px-6 flex flex-col will-change-transform"
                   >
+                    <div aria-hidden="true" className="flex-1 basis-0 min-h-4 sm:min-h-6 phone-landscape:!min-h-2 shrink-0" />
                     <header className="flex items-baseline justify-start shrink-0">
-                      <h2 className="font-redaction-35 text-[1.75rem] sm:text-[2.5rem] lg:text-[2.85rem] phone-landscape:!text-xl font-normal tracking-tight leading-tight m-0">
+                      <h2 className="font-redaction-35 text-[1.75rem] sm:text-[2.5rem] lg:text-[2.85rem] phone-landscape:!text-xl font-normal tracking-tight leading-none m-0">
                         {slide.title}
                       </h2>
                     </header>
+                    <div aria-hidden="true" className="flex-1 basis-0 min-h-2 sm:min-h-3 phone-landscape:!min-h-1.5 shrink-0" />
 
-                    <div className="flex-1 min-h-0 flex items-center justify-center w-full overflow-hidden">
+                    <div className="shrink min-h-0 flex items-center justify-center w-full overflow-hidden">
                       <div
                         data-testid="honorable-gallery-grid"
-                        className="flex flex-wrap md:flex-col items-center justify-center content-center gap-1.5 sm:gap-2.5 md:gap-3 phone-landscape:!gap-1.5 w-full h-full"
+                        className="flex flex-wrap md:flex-col items-center justify-center content-center gap-1.5 sm:gap-2.5 md:gap-3 phone-landscape:!gap-1.5 w-full"
                       >
                         {[
                           slide.images.slice(0, 5),
@@ -1341,6 +1343,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                         ))}
                       </div>
                     </div>
+                    <div aria-hidden="true" className="flex-1 basis-0 min-h-3 sm:min-h-5 phone-landscape:!min-h-2 shrink-0" />
                   </div>
                 ) : slide.kind === 'statement' ? (
                   <div
