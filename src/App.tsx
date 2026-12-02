@@ -286,6 +286,7 @@ export default function App() {
     >
       <div
         style={{
+          display: showPresentation ? 'none' : undefined,
           transform: `translate3d(calc(${-activeCol * 100}vw + ${dragOffset.x}px), calc(${-activeRow * 100}vh + ${dragOffset.y}px), 0)`,
           transition: dragRef.current.active
             ? 'none'

@@ -1,27 +1,40 @@
 import {
+  ALL_PRESENTATION_THEMES,
   AtmosphereEffectKind,
   AtmosphereParticle,
   createAllThemeParticlePools,
   getAtmosphereSpotlightSpec,
+  getEffectKindForTheme,
 } from './slideAtmosphere';
 
 export interface PrebakedSpotlightSprite {
   canvas: HTMLCanvasElement;
+  displayWidth: number;
+  displayHeight: number;
   centerRatioX: number;
   centerRatioY: number;
+}
+
+export interface ParticleAlphaBucket {
+  alpha: number;
+  particles: AtmosphereParticle[];
 }
 
 export interface SlideAtmosphereMemoryCache {
   width: number;
   height: number;
   particlePools: Record<AtmosphereEffectKind, AtmosphereParticle[]>;
+  particleBuckets: Record<AtmosphereEffectKind, ParticleAlphaBucket[]>;
   spotlights: Partial<Record<AtmosphereEffectKind, PrebakedSpotlightSprite>>;
-  draftingGridCanvas: HTMLCanvasElement;
   draftingGridStep: number;
   theaterBeamCanvas: HTMLCanvasElement;
-  scanlineCanvas: HTMLCanvasElement;
   sweepStripCanvas: HTMLCanvasElement;
 }
+
+const MAX_SPOTLIGHT_TEX_SIZE = 512;
+const SPOTLIGHT_TEX_SCALE = 0.25;
+const BEAM_TEX_SCALE = 0.5;
+const ALPHA_BUCKET_COUNT = 4;
 
 let cachedEffects: SlideAtmosphereMemoryCache | null = null;
 
@@ -40,83 +53,60 @@ function bakeSpotlightSprite(
   const spec = getAtmosphereSpotlightSpec(kind, width, height);
   if (!spec) return undefined;
 
-  const size = Math.max(2, spec.spriteSize);
-  const canvas = createOffscreenCanvas(size, size);
+  const displaySize = Math.max(2, spec.spriteSize);
+  const texSize = Math.max(
+    64,
+    Math.min(MAX_SPOTLIGHT_TEX_SIZE, Math.round(displaySize * SPOTLIGHT_TEX_SCALE))
+  );
+  const scale = texSize / displaySize;
+
+  const canvas = createOffscreenCanvas(texSize, texSize);
   const ctx = canvas.getContext('2d');
   if (!ctx) return undefined;
 
-  const cx = size / 2;
-  const cy = size / 2;
+  const cx = texSize / 2;
+  const cy = texSize / 2;
   const grad = ctx.createRadialGradient(
     cx,
     cy,
-    spec.innerRadius,
-    cx + spec.offsetX,
-    cy + spec.offsetY,
-    spec.outerRadius
+    spec.innerRadius * scale,
+    cx + spec.offsetX * scale,
+    cy + spec.offsetY * scale,
+    spec.outerRadius * scale
   );
   grad.addColorStop(0, spec.innerColor);
   grad.addColorStop(1, spec.outerColor);
 
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
+  ctx.fillRect(0, 0, texSize, texSize);
 
   return {
     canvas,
+    displayWidth: displaySize,
+    displayHeight: displaySize,
     centerRatioX: 0.5,
     centerRatioY: 0.5,
   };
 }
 
-function bakeDraftingGridCanvas(width: number, height: number, step = 120): HTMLCanvasElement {
-  const totalWidth = Math.max(step * 2, Math.ceil(width) + step * 2);
-  const canvas = createOffscreenCanvas(totalWidth, Math.max(1, Math.ceil(height)));
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return canvas;
-
-  ctx.strokeStyle = 'rgba(20, 8, 2, 0.075)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let x = 0; x <= totalWidth; x += step) {
-    ctx.moveTo(x + 0.5, 0);
-    ctx.lineTo(x + 0.5, canvas.height);
-  }
-  ctx.stroke();
-  return canvas;
-}
-
 function bakeTheaterBeamCanvas(width: number, height: number): HTMLCanvasElement {
-  const safeW = Math.max(1, Math.ceil(width));
-  const safeH = Math.max(1, Math.ceil(height));
-  const canvas = createOffscreenCanvas(safeW, safeH);
+  const texW = Math.max(128, Math.ceil(width * BEAM_TEX_SCALE));
+  const texH = Math.max(128, Math.ceil(height * BEAM_TEX_SCALE));
+  const canvas = createOffscreenCanvas(texW, texH);
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas;
 
-  const beamGrad = ctx.createLinearGradient(0, 0, safeW * 0.78, safeH);
+  const beamGrad = ctx.createLinearGradient(0, 0, texW * 0.78, texH);
   beamGrad.addColorStop(0, 'rgba(255, 214, 188, 0.10)');
   beamGrad.addColorStop(0.55, 'rgba(255, 160, 140, 0.041)');
   beamGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = beamGrad;
   ctx.beginPath();
   ctx.moveTo(0, 0);
-  ctx.lineTo(safeW * 0.85, safeH);
-  ctx.lineTo(safeW * 0.12, safeH);
+  ctx.lineTo(texW * 0.85, texH);
+  ctx.lineTo(texW * 0.12, texH);
   ctx.closePath();
   ctx.fill();
-  return canvas;
-}
-
-function bakeScanlineCanvas(width: number, height: number): HTMLCanvasElement {
-  const safeW = Math.max(1, Math.ceil(width));
-  const safeH = Math.max(1, Math.ceil(height));
-  const canvas = createOffscreenCanvas(safeW, safeH);
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return canvas;
-
-  ctx.fillStyle = 'rgba(232, 204, 255, 0.022)';
-  for (let y = 0; y < safeH; y += 6) {
-    ctx.fillRect(0, y, safeW, 1);
-  }
   return canvas;
 }
 
@@ -134,11 +124,41 @@ function bakeSweepStripCanvas(): HTMLCanvasElement {
   return canvas;
 }
 
+function buildParticleBuckets(particles: AtmosphereParticle[]): ParticleAlphaBucket[] {
+  if (particles.length === 0) return [];
+  let minA = Infinity;
+  let maxA = -Infinity;
+  for (let i = 0; i < particles.length; i++) {
+    const a = particles[i].alpha;
+    if (a < minA) minA = a;
+    if (a > maxA) maxA = a;
+  }
+  const span = Math.max(0.001, maxA - minA);
+  const buckets: AtmosphereParticle[][] = Array.from({ length: ALPHA_BUCKET_COUNT }, () => []);
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+    const norm = (p.alpha - minA) / span;
+    const idx = Math.min(ALPHA_BUCKET_COUNT - 1, Math.floor(norm * ALPHA_BUCKET_COUNT));
+    buckets[idx].push(p);
+  }
+  const result: ParticleAlphaBucket[] = [];
+  for (let b = 0; b < buckets.length; b++) {
+    const group = buckets[b];
+    if (group.length === 0) continue;
+    let sum = 0;
+    for (let i = 0; i < group.length; i++) sum += group[i].alpha;
+    result.push({
+      alpha: Number((sum / group.length).toFixed(3)),
+      particles: group,
+    });
+  }
+  return result;
+}
+
 /**
- * Pre-bakes every presentation slide atmosphere effect (particle pools,
- * radial spotlights, drafting grid, theater beam, CRT scanlines, and sweep
- * strip) into offscreen in-memory canvases so runtime frames only execute fast
- * GPU/compositor blits.
+ * Pre-bakes compact GPU-friendly spotlight sprites, theater beam, sweep strip,
+ * and pre-bucketed particle pools so runtime frames execute minimal draw calls
+ * and low VRAM bandwidth on low-end laptops.
  */
 export function warmSlideAtmosphereCache(
   width: number,
@@ -151,6 +171,13 @@ export function warmSlideAtmosphereCache(
     return cachedEffects;
   }
 
+  const particlePools = createAllThemeParticlePools(safeW, safeH);
+  const particleBuckets = {} as Record<AtmosphereEffectKind, ParticleAlphaBucket[]>;
+  for (const theme of ALL_PRESENTATION_THEMES) {
+    const kind = getEffectKindForTheme(theme);
+    particleBuckets[kind] = buildParticleBuckets(particlePools[kind]);
+  }
+
   const spotlights: Partial<Record<AtmosphereEffectKind, PrebakedSpotlightSprite>> = {
     'forest-spores': bakeSpotlightSprite('forest-spores', safeW, safeH),
     'drafting-dust': bakeSpotlightSprite('drafting-dust', safeW, safeH),
@@ -161,12 +188,11 @@ export function warmSlideAtmosphereCache(
   cachedEffects = {
     width: safeW,
     height: safeH,
-    particlePools: createAllThemeParticlePools(safeW, safeH),
+    particlePools,
+    particleBuckets,
     spotlights,
-    draftingGridCanvas: bakeDraftingGridCanvas(safeW, safeH, 120),
     draftingGridStep: 120,
     theaterBeamCanvas: bakeTheaterBeamCanvas(safeW, safeH),
-    scanlineCanvas: bakeScanlineCanvas(safeW, safeH),
     sweepStripCanvas: bakeSweepStripCanvas(),
   };
 

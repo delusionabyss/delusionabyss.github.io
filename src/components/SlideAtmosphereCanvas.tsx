@@ -1,13 +1,15 @@
 import React, { useEffect, useRef } from 'react';
 import { PresentationSectionTheme } from '../utils/presentationLogic';
 import {
-  AtmosphereParticle,
   computeTheaterBeamWidth,
   getEffectKindForTheme,
-  stepAtmosphereParticle,
+  stepAtmosphereParticleInPlace,
   wrapParallaxCoord,
 } from '../utils/slideAtmosphere';
-import { getOrBakeSlideAtmosphereCache } from '../utils/slideAtmosphereCache';
+import {
+  ParticleAlphaBucket,
+  getOrBakeSlideAtmosphereCache,
+} from '../utils/slideAtmosphereCache';
 
 interface SlideAtmosphereCanvasProps {
   theme: PresentationSectionTheme;
@@ -15,9 +17,12 @@ interface SlideAtmosphereCanvasProps {
   slideOffset: number;
   verticalOffset?: number;
   overlayMode?: 'full' | 'rain-crt-only';
+  suppressOverlayParticles?: boolean;
+  dragOffsetRef?: React.MutableRefObject<{ x: number; y: number }>;
 }
 
-const FRAME_INTERVAL_MS = 33; // ~30 fps for silky parallax pans while staying gentle on CPU/RAM
+const FRAME_INTERVAL_MS = 33; // ~30 fps target cadence with dt-compensated physics
+const TWO_PI = Math.PI * 2;
 
 export const SlideAtmosphereCanvas: React.FC<SlideAtmosphereCanvasProps> = ({
   theme,
@@ -25,19 +30,22 @@ export const SlideAtmosphereCanvas: React.FC<SlideAtmosphereCanvasProps> = ({
   slideOffset,
   verticalOffset = 0,
   overlayMode = 'full',
+  suppressOverlayParticles = false,
+  dragOffsetRef,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const particlesRef = useRef<AtmosphereParticle[]>([]);
   const tickRef = useRef<number>(0);
   const prevThemeRef = useRef<PresentationSectionTheme | null>(null);
   const fadeStartMsRef = useRef<number>(0);
-  const targetSlideOffsetRef = useRef<number>(slideOffset);
+  const baseSlideOffsetRef = useRef<number>(slideOffset);
   const currentCameraOffsetRef = useRef<number>(slideOffset);
-  const targetVerticalOffsetRef = useRef<number>(verticalOffset);
+  const baseVerticalOffsetRef = useRef<number>(verticalOffset);
   const currentVerticalOffsetRef = useRef<number>(verticalOffset);
+  const suppressOverlayRef = useRef<boolean>(suppressOverlayParticles);
 
-  targetSlideOffsetRef.current = slideOffset;
-  targetVerticalOffsetRef.current = verticalOffset;
+  baseSlideOffsetRef.current = slideOffset;
+  baseVerticalOffsetRef.current = verticalOffset;
+  suppressOverlayRef.current = suppressOverlayParticles;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -55,40 +63,106 @@ export const SlideAtmosphereCanvas: React.FC<SlideAtmosphereCanvasProps> = ({
     let rafId = 0;
     let lastDrawMs = 0;
 
+    const getTargetOffsets = () => {
+      const dragX = dragOffsetRef?.current.x ?? 0;
+      const dragY = dragOffsetRef?.current.y ?? 0;
+      return {
+        x: baseSlideOffsetRef.current - dragX / Math.max(1, width),
+        y: baseVerticalOffsetRef.current - dragY / Math.max(1, height),
+      };
+    };
+
     const setup = (resetPhase = false) => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      width = window.innerWidth;
-      height = window.innerHeight;
-      canvas.width = Math.max(1, Math.floor(width * dpr));
-      canvas.height = Math.max(1, Math.floor(height * dpr));
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const cache = getOrBakeSlideAtmosphereCache(width, height);
-      particlesRef.current = cache.particlePools[kind];
+      width = Math.max(1, window.innerWidth);
+      height = Math.max(1, window.innerHeight);
+      // 1:1 CSS pixel buffer cuts Bay Trail / low-end GPU fill-rate by up to 2.25x
+      // while DOM typography & photos remain full native DPI
+      canvas.width = width;
+      canvas.height = height;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      getOrBakeSlideAtmosphereCache(width, height);
       if (resetPhase) {
         tickRef.current = 0;
+      }
+    };
+
+    const drawRainBuckets = (
+      buckets: ParticleAlphaBucket[],
+      strokePrefix: string,
+      t: number,
+      dtScale: number,
+      advance: boolean,
+      cameraPx: number,
+      cameraPy: number
+    ) => {
+      ctx.lineWidth = 1.3;
+      for (let b = 0; b < buckets.length; b++) {
+        const bucket = buckets[b];
+        const list = bucket.particles;
+        ctx.strokeStyle = `${strokePrefix}${bucket.alpha})`;
+        ctx.beginPath();
+        for (let i = 0; i < list.length; i++) {
+          const p = advance
+            ? stepAtmosphereParticleInPlace(list[i], 'hologram-rain', width, height, t, dtScale)
+            : list[i];
+          const drawX = wrapParallaxCoord(p.x, cameraPx, width, 24);
+          const drawY = wrapParallaxCoord(p.y, cameraPy, height, 24);
+          ctx.moveTo(drawX, drawY);
+          ctx.lineTo(drawX + p.vx * 1.8, drawY + p.length);
+        }
+        ctx.stroke();
+      }
+    };
+
+    const drawCircleBuckets = (
+      buckets: ParticleAlphaBucket[],
+      fillPrefix: string,
+      effectKind: 'forest-spores' | 'theater-beam-embers' | 'ivory-sunlight',
+      t: number,
+      dtScale: number,
+      advance: boolean,
+      cameraPx: number
+    ) => {
+      for (let b = 0; b < buckets.length; b++) {
+        const bucket = buckets[b];
+        const list = bucket.particles;
+        ctx.fillStyle = `${fillPrefix}${bucket.alpha})`;
+        ctx.beginPath();
+        for (let i = 0; i < list.length; i++) {
+          const p = advance
+            ? stepAtmosphereParticleInPlace(list[i], effectKind, width, height, t, dtScale)
+            : list[i];
+          const drawX = wrapParallaxCoord(p.x, cameraPx, width, 24);
+          ctx.moveTo(drawX + p.size, p.y);
+          ctx.arc(drawX, p.y, p.size, 0, TWO_PI);
+        }
+        ctx.fill();
       }
     };
 
     const draw = (advance: boolean, nowMs: number, dtSec: number) => {
       ctx.clearRect(0, 0, width, height);
       const t = tickRef.current;
+      // Scale steps relative to baseline 30fps cadence so particle speed never slows down on slow GPUs
+      const dtScale = advance ? Math.min(2.5, Math.max(0.25, dtSec * 30)) : 0;
       const cache = getOrBakeSlideAtmosphereCache(width, height);
+      const target = getTargetOffsets();
 
       if (prefersReducedMotion) {
-        currentCameraOffsetRef.current = targetSlideOffsetRef.current;
-        currentVerticalOffsetRef.current = targetVerticalOffsetRef.current;
+        currentCameraOffsetRef.current = target.x;
+        currentVerticalOffsetRef.current = target.y;
       } else if (advance) {
-        const diffX = targetSlideOffsetRef.current - currentCameraOffsetRef.current;
+        const diffX = target.x - currentCameraOffsetRef.current;
         if (Math.abs(diffX) < 0.0005) {
-          currentCameraOffsetRef.current = targetSlideOffsetRef.current;
+          currentCameraOffsetRef.current = target.x;
         } else {
           const blendX = 1 - Math.exp(-dtSec * 6.8);
           currentCameraOffsetRef.current += diffX * blendX;
         }
 
-        const diffY = targetVerticalOffsetRef.current - currentVerticalOffsetRef.current;
+        const diffY = target.y - currentVerticalOffsetRef.current;
         if (Math.abs(diffY) < 0.0005) {
-          currentVerticalOffsetRef.current = targetVerticalOffsetRef.current;
+          currentVerticalOffsetRef.current = target.y;
         } else {
           const blendY = 1 - Math.exp(-dtSec * 6.8);
           currentVerticalOffsetRef.current += diffY * blendY;
@@ -98,7 +172,6 @@ export const SlideAtmosphereCanvas: React.FC<SlideAtmosphereCanvasProps> = ({
       const cameraPx = currentCameraOffsetRef.current * width * 0.65;
       const cameraPy = currentVerticalOffsetRef.current * height * 0.55;
 
-      // Distinct ambient lighting pocket shift between consecutive slides in the same section
       const glowCenterX =
         width * (0.5 + Math.sin(currentCameraOffsetRef.current * Math.PI * 0.85) * 0.22);
       const glowCenterY =
@@ -117,26 +190,22 @@ export const SlideAtmosphereCanvas: React.FC<SlideAtmosphereCanvasProps> = ({
       ctx.globalAlpha = easedBloom;
 
       if (overlayMode === 'rain-crt-only') {
-        ctx.drawImage(cache.scanlineCanvas, 0, 0, width, height);
         const sweepY = ((t * 1.9) % (height + 220)) - 110;
         ctx.drawImage(cache.sweepStripCanvas, 0, sweepY - 85, width, 170);
 
-        const list = cache.particlePools['hologram-rain'];
-        for (let i = 0; i < list.length; i++) {
-          const p = list[i];
-          const drawX = wrapParallaxCoord(p.x, cameraPx, width, 24);
-          const drawY = wrapParallaxCoord(p.y, cameraPy, height, 24);
-          ctx.strokeStyle = `rgba(236, 224, 255, ${(p.alpha * 0.68).toFixed(3)})`;
-          ctx.lineWidth = p.size;
-          ctx.beginPath();
-          ctx.moveTo(drawX, drawY);
-          ctx.lineTo(drawX + p.vx * 1.8, drawY + p.length);
-          ctx.stroke();
-        }
+        drawRainBuckets(
+          cache.particleBuckets['hologram-rain'],
+          'rgba(236, 224, 255, ',
+          t,
+          dtScale,
+          advance,
+          cameraPx,
+          cameraPy
+        );
 
         ctx.restore();
         if (advance) {
-          tickRef.current += 1;
+          tickRef.current += dtScale;
         }
         return;
       }
@@ -146,23 +215,60 @@ export const SlideAtmosphereCanvas: React.FC<SlideAtmosphereCanvasProps> = ({
         if (sprite) {
           ctx.drawImage(
             sprite.canvas,
-            glowCenterX - sprite.canvas.width * sprite.centerRatioX,
-            glowCenterY - sprite.canvas.height * sprite.centerRatioY
+            glowCenterX - sprite.displayWidth * sprite.centerRatioX,
+            glowCenterY - sprite.displayHeight * sprite.centerRatioY,
+            sprite.displayWidth,
+            sprite.displayHeight
           );
         }
+        drawCircleBuckets(
+          cache.particleBuckets['forest-spores'],
+          'rgba(216, 245, 224, ',
+          'forest-spores',
+          t,
+          dtScale,
+          advance,
+          cameraPx
+        );
       } else if (kind === 'drafting-dust') {
         const sprite = cache.spotlights['drafting-dust'];
         if (sprite) {
           ctx.drawImage(
             sprite.canvas,
-            glowCenterX + width * 0.12 - sprite.canvas.width * sprite.centerRatioX,
-            glowCenterY - height * 0.08 - sprite.canvas.height * sprite.centerRatioY
+            glowCenterX + width * 0.12 - sprite.displayWidth * sprite.centerRatioX,
+            glowCenterY - height * 0.08 - sprite.displayHeight * sprite.centerRatioY,
+            sprite.displayWidth,
+            sprite.displayHeight
           );
         }
 
+        // Draw crisp 1px vertical drafting grid lines directly (avoids full-screen transparent blit)
         const step = cache.draftingGridStep;
         const driftX = (((t * 0.22 - cameraPx * 0.85) % step) + step) % step;
-        ctx.drawImage(cache.draftingGridCanvas, driftX - step, 0);
+        ctx.strokeStyle = 'rgba(20, 8, 2, 0.075)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let x = driftX - step; x <= width + step; x += step) {
+          const px = Math.round(x) + 0.5;
+          ctx.moveTo(px, 0);
+          ctx.lineTo(px, height);
+        }
+        ctx.stroke();
+
+        const buckets = cache.particleBuckets['drafting-dust'];
+        for (let b = 0; b < buckets.length; b++) {
+          const bucket = buckets[b];
+          const list = bucket.particles;
+          ctx.fillStyle = `rgba(20, 8, 2, ${(bucket.alpha * 0.85).toFixed(3)})`;
+          for (let i = 0; i < list.length; i++) {
+            const p = advance
+              ? stepAtmosphereParticleInPlace(list[i], 'drafting-dust', width, height, t, dtScale)
+              : list[i];
+            const drawX = wrapParallaxCoord(p.x, cameraPx, width, 24);
+            const sz = p.size * 1.4;
+            ctx.fillRect(drawX, p.y, sz, sz);
+          }
+        }
       } else if (kind === 'theater-beam-embers') {
         const flicker = 0.085 + Math.sin(t * 0.14) * 0.015;
         const beamWidth = computeTheaterBeamWidth(currentCameraOffsetRef.current, width);
@@ -170,88 +276,82 @@ export const SlideAtmosphereCanvas: React.FC<SlideAtmosphereCanvasProps> = ({
         ctx.globalAlpha = easedBloom * (flicker / 0.1);
         ctx.drawImage(cache.theaterBeamCanvas, 0, 0, beamWidth, height);
         ctx.restore();
+
+        drawCircleBuckets(
+          cache.particleBuckets['theater-beam-embers'],
+          'rgba(255, 226, 205, ',
+          'theater-beam-embers',
+          t,
+          dtScale,
+          advance,
+          cameraPx
+        );
       } else if (kind === 'ivory-sunlight') {
         const sprite = cache.spotlights['ivory-sunlight'];
         if (sprite) {
           ctx.drawImage(
             sprite.canvas,
-            glowCenterX - sprite.canvas.width * sprite.centerRatioX,
-            glowCenterY - sprite.canvas.height * sprite.centerRatioY
+            glowCenterX - sprite.displayWidth * sprite.centerRatioX,
+            glowCenterY - sprite.displayHeight * sprite.centerRatioY,
+            sprite.displayWidth,
+            sprite.displayHeight
           );
         }
+        drawCircleBuckets(
+          cache.particleBuckets['ivory-sunlight'],
+          'rgba(75, 68, 59, ',
+          'ivory-sunlight',
+          t,
+          dtScale,
+          advance,
+          cameraPx
+        );
       } else if (kind === 'hologram-rain') {
-        // Pre-baked amethyst atmospheric glow + pre-baked CRT scanlines & sweep strip
         const sprite = cache.spotlights['hologram-rain'];
         if (sprite) {
           ctx.drawImage(
             sprite.canvas,
-            glowCenterX - sprite.canvas.width * sprite.centerRatioX,
-            glowCenterY - sprite.canvas.height * sprite.centerRatioY
+            glowCenterX - sprite.displayWidth * sprite.centerRatioX,
+            glowCenterY - sprite.displayHeight * sprite.centerRatioY,
+            sprite.displayWidth,
+            sprite.displayHeight
           );
         }
 
-        ctx.drawImage(cache.scanlineCanvas, 0, 0, width, height);
-        const sweepY = ((t * 1.9) % (height + 220)) - 110;
-        ctx.drawImage(cache.sweepStripCanvas, 0, sweepY - 85, width, 170);
-      }
+        if (!suppressOverlayRef.current) {
+          const sweepY = ((t * 1.9) % (height + 220)) - 110;
+          ctx.drawImage(cache.sweepStripCanvas, 0, sweepY - 85, width, 170);
 
-      const list = particlesRef.current;
-      for (let i = 0; i < list.length; i++) {
-        const p = advance
-          ? (list[i] = stepAtmosphereParticle(list[i], kind, width, height, t))
-          : list[i];
-
-        const drawX = wrapParallaxCoord(p.x, cameraPx, width, 24);
-        const drawY =
-          kind === 'hologram-rain'
-            ? wrapParallaxCoord(p.y, cameraPy, height, 24)
-            : p.y;
-
-        if (kind === 'hologram-rain') {
-          ctx.strokeStyle = `rgba(232, 204, 255, ${p.alpha})`;
-          ctx.lineWidth = p.size;
-          ctx.beginPath();
-          ctx.moveTo(drawX, drawY);
-          ctx.lineTo(drawX + p.vx * 1.8, drawY + p.length);
-          ctx.stroke();
-        } else if (kind === 'drafting-dust') {
-          ctx.fillStyle = `rgba(20, 8, 2, ${p.alpha * 0.85})`;
-          ctx.fillRect(drawX, drawY, p.size * 1.4, p.size * 1.4);
-        } else if (kind === 'ivory-sunlight') {
-          ctx.fillStyle = `rgba(75, 68, 59, ${p.alpha})`;
-          ctx.beginPath();
-          ctx.arc(drawX, drawY, p.size, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (kind === 'theater-beam-embers') {
-          ctx.fillStyle = `rgba(255, 226, 205, ${p.alpha})`;
-          ctx.beginPath();
-          ctx.arc(drawX, drawY, p.size, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          ctx.fillStyle = `rgba(216, 245, 224, ${p.alpha})`;
-          ctx.beginPath();
-          ctx.arc(drawX, drawY, p.size, 0, Math.PI * 2);
-          ctx.fill();
+          drawRainBuckets(
+            cache.particleBuckets['hologram-rain'],
+            'rgba(232, 204, 255, ',
+            t,
+            dtScale,
+            advance,
+            cameraPx,
+            cameraPy
+          );
         }
       }
 
       ctx.restore();
 
       if (advance) {
-        tickRef.current += 1;
+        tickRef.current += dtScale;
       }
     };
 
     const themeChanged = prevThemeRef.current !== theme;
-    if (themeChanged || particlesRef.current.length === 0 || canvas.width === 0) {
+    const initOffsets = getTargetOffsets();
+    if (themeChanged || canvas.width === 0) {
       prevThemeRef.current = theme;
-      currentCameraOffsetRef.current = targetSlideOffsetRef.current;
-      currentVerticalOffsetRef.current = targetVerticalOffsetRef.current;
+      currentCameraOffsetRef.current = initOffsets.x;
+      currentVerticalOffsetRef.current = initOffsets.y;
       setup(true);
       fadeStartMsRef.current = isActive ? performance.now() : 0;
     } else if (isActive && fadeStartMsRef.current === 0) {
-      currentCameraOffsetRef.current = targetSlideOffsetRef.current;
-      currentVerticalOffsetRef.current = targetVerticalOffsetRef.current;
+      currentCameraOffsetRef.current = initOffsets.x;
+      currentVerticalOffsetRef.current = initOffsets.y;
       fadeStartMsRef.current = performance.now();
     } else if (!isActive) {
       fadeStartMsRef.current = 0;
@@ -268,42 +368,76 @@ export const SlideAtmosphereCanvas: React.FC<SlideAtmosphereCanvasProps> = ({
     const handleResize = () => setup(false);
 
     const tick = (now: number) => {
+      if (document.hidden) {
+        rafId = 0;
+        return;
+      }
       const elapsedMs = now - lastDrawMs;
       if (elapsedMs >= FRAME_INTERVAL_MS) {
         lastDrawMs = now;
-        draw(true, now, Math.min(0.06, elapsedMs / 1000));
+        draw(true, now, Math.min(0.1, elapsedMs / 1000));
       }
       rafId = window.requestAnimationFrame(tick);
     };
 
-    rafId = window.requestAnimationFrame(tick);
+    const handleVisibilityChange = () => {
+      if (!document.hidden && isActive && rafId === 0) {
+        lastDrawMs = performance.now();
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    if (!document.hidden) {
+      rafId = window.requestAnimationFrame(tick);
+    }
     window.addEventListener('resize', handleResize);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', handleResize);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [theme, isActive, overlayMode]);
+  }, [theme, isActive, overlayMode, dragOffsetRef]);
+
+  const showStaticScanlines =
+    isActive &&
+    (overlayMode === 'rain-crt-only' ||
+      (theme === 'magenta' && !suppressOverlayParticles));
 
   return (
-    <canvas
-      ref={canvasRef}
-      data-testid={
-        overlayMode === 'rain-crt-only'
-          ? `slide-atmosphere-crt-overlay-${theme}`
-          : `slide-atmosphere-${theme}`
-      }
-      data-active={isActive ? 'true' : 'false'}
-      data-theme={theme}
+    <div
       aria-hidden="true"
       style={{
         transition: isActive
-          ? 'opacity 1150ms cubic-bezier(0.22, 1, 0.36, 1)'
-          : 'opacity 680ms cubic-bezier(0.22, 1, 0.36, 1)',
+          ? 'opacity 900ms cubic-bezier(0.22, 1, 0.36, 1)'
+          : 'opacity 500ms cubic-bezier(0.22, 1, 0.36, 1)',
       }}
       className={`absolute inset-0 w-full h-full pointer-events-none select-none ${
         overlayMode === 'rain-crt-only' ? 'z-20' : 'z-0'
       } ${isActive ? 'opacity-100' : 'opacity-0'}`}
-    />
+    >
+      <canvas
+        ref={canvasRef}
+        data-testid={
+          overlayMode === 'rain-crt-only'
+            ? `slide-atmosphere-crt-overlay-${theme}`
+            : `slide-atmosphere-${theme}`
+        }
+        data-active={isActive ? 'true' : 'false'}
+        data-theme={theme}
+        className="w-full h-full block pointer-events-none select-none"
+      />
+      {showStaticScanlines && (
+        <div
+          aria-hidden="true"
+          style={{
+            backgroundImage:
+              'repeating-linear-gradient(to bottom, rgba(232, 204, 255, 0.022) 0px, rgba(232, 204, 255, 0.022) 1px, transparent 1px, transparent 6px)',
+          }}
+          className="absolute inset-0 pointer-events-none select-none"
+        />
+      )}
+    </div>
   );
 };

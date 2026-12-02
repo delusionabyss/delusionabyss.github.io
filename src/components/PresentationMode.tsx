@@ -77,7 +77,7 @@ interface AssetLoadState {
   error: string | null;
 }
 
-const VideoSlideFrame: React.FC<VideoSlideFrameProps> = ({
+const VideoSlideFrame: React.FC<VideoSlideFrameProps> = React.memo(({
   slide,
   resolvedVideoSrc,
   resolvedSubtitleSrc,
@@ -89,7 +89,6 @@ const VideoSlideFrame: React.FC<VideoSlideFrameProps> = ({
   onFinalVideoEnded,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const videoCtxRef = useRef<AudioContext | null>(null);
   const videoGainRef = useRef<GainNode | null>(null);
   const videoSourceRef = useRef<MediaElementAudioSourceNode | null>(null);
   const globalVolumeRef = useRef<number>(globalVolume);
@@ -113,24 +112,18 @@ const VideoSlideFrame: React.FC<VideoSlideFrameProps> = ({
   }, [resolvedVideoSrc, markVideoReady]);
 
   const ensureVideoGainPipeline = useCallback((video: HTMLVideoElement) => {
-    if (videoGainRef.current && videoCtxRef.current) {
-      if (videoCtxRef.current.state === 'suspended') {
-        videoCtxRef.current.resume().catch(() => {});
-      }
-      return;
+    const sharedCtx = presentationMusic.getOrCreateSharedContext();
+    if (!sharedCtx) return;
+    if (sharedCtx.state === 'suspended') {
+      sharedCtx.resume().catch(() => {});
     }
+    if (videoGainRef.current) return;
     try {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      const source = ctx.createMediaElementSource(video);
-      const gain = ctx.createGain();
+      const source = sharedCtx.createMediaElementSource(video);
+      const gain = sharedCtx.createGain();
       gain.gain.value = 1;
       source.connect(gain);
-      gain.connect(ctx.destination);
-      videoCtxRef.current = ctx;
+      gain.connect(sharedCtx.destination);
       videoSourceRef.current = source;
       videoGainRef.current = gain;
     } catch {
@@ -142,24 +135,31 @@ const VideoSlideFrame: React.FC<VideoSlideFrameProps> = ({
     (video: HTMLVideoElement, rawVol: number) => {
       const clamped = clampPresentationVolume(rawVol);
       const nativeVol = Math.min(1, clamped);
-      const boostGain = clamped > 1 ? clamped : 1;
+      const boostGain = clamped > 1.001 ? clamped : 1;
 
-      if (boostGain > 1) {
+      if (boostGain > 1.001) {
         ensureVideoGainPipeline(video);
+      }
+
+      if (videoGainRef.current) {
+        const sharedCtx = presentationMusic.getOrCreateSharedContext();
+        video.volume = 1;
+        video.muted = clamped <= 0.001;
+        if (sharedCtx) {
+          if (sharedCtx.state === 'suspended') {
+            sharedCtx.resume().catch(() => {});
+          }
+          videoGainRef.current.gain.setTargetAtTime(
+            boostGain,
+            sharedCtx.currentTime,
+            0.02
+          );
+        }
+        return;
       }
 
       video.volume = nativeVol;
       video.muted = clamped <= 0.001;
-      if (videoGainRef.current && videoCtxRef.current) {
-        if (videoCtxRef.current.state === 'suspended') {
-          videoCtxRef.current.resume().catch(() => {});
-        }
-        videoGainRef.current.gain.setTargetAtTime(
-          boostGain,
-          videoCtxRef.current.currentTime,
-          0.02
-        );
-      }
     },
     [ensureVideoGainPipeline]
   );
@@ -259,7 +259,7 @@ const VideoSlideFrame: React.FC<VideoSlideFrameProps> = ({
     applyVideoVolumeLevel(video, globalVolume);
   }, [globalVolume, applyVideoVolumeLevel]);
 
-  // Release video decoder & Web Audio gain graph on virtualization unmount
+  // Release video decoder & Web Audio gain nodes on virtualization unmount
   useEffect(() => {
     const video = videoRef.current;
     return () => {
@@ -279,11 +279,6 @@ const VideoSlideFrame: React.FC<VideoSlideFrameProps> = ({
         }
         videoGainRef.current = null;
       }
-      if (videoCtxRef.current) {
-        const ctx = videoCtxRef.current;
-        videoCtxRef.current = null;
-        ctx.close().catch(() => {});
-      }
       if (!video) return;
       try {
         video.pause();
@@ -298,7 +293,7 @@ const VideoSlideFrame: React.FC<VideoSlideFrameProps> = ({
   return (
     <div
       style={{ opacity: isActive ? 1 : 0 }}
-      className="relative w-screen h-screen bg-transparent overflow-hidden flex items-center justify-center transition-opacity duration-500 ease-out"
+      className="relative w-screen h-screen bg-transparent overflow-hidden flex items-center justify-center transition-opacity duration-450 ease-out"
     >
       {!videoReady && (
         <div
@@ -314,7 +309,7 @@ const VideoSlideFrame: React.FC<VideoSlideFrameProps> = ({
         src={resolvedVideoSrc}
         data-volume-gain={clampPresentationVolume(globalVolume).toFixed(2)}
         data-paused={isPaused ? 'true' : 'false'}
-        preload="auto"
+        preload={isActive ? 'auto' : 'metadata'}
         playsInline
         disablePictureInPicture
         controlsList="nodownload noplaybackrate noremoteplayback nofullscreen"
@@ -339,7 +334,7 @@ const VideoSlideFrame: React.FC<VideoSlideFrameProps> = ({
       </video>
     </div>
   );
-};
+});
 
 function buildAssetManifest(): PresentationAssetDescriptor[] {
   const descriptors: PresentationAssetDescriptor[] = [];
@@ -426,8 +421,6 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
   }>({ activeIndex: 0, verticalDepth: 0 });
   const [showReturnButton, setShowReturnButton] = useState<boolean>(false);
   const [showReferences, setShowReferences] = useState<boolean>(false);
-  const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [isDragging, setIsDragging] = useState<boolean>(false);
   const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>(() =>
     typeof window !== 'undefined'
       ? { width: window.innerWidth, height: window.innerHeight }
@@ -443,6 +436,10 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
     null
   );
 
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const dragOffsetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const dragRafRef = useRef<number>(0);
   const endTimerRef = useRef<number | null>(null);
   const transitionTimerRef = useRef<number | null>(null);
   const volumeControlRef = useRef<HTMLDivElement | null>(null);
@@ -653,23 +650,6 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
       error: null,
     });
 
-    const waitForVideosPrewarm = () => {
-      if (readyVideosSetRef.current.size >= PRESENTATION_VIDEO_URLS.length) {
-        return Promise.resolve();
-      }
-      return new Promise<void>((resolve) => {
-        let settled = false;
-        const done = () => {
-          if (settled) return;
-          settled = true;
-          window.clearTimeout(timeout);
-          resolve();
-        };
-        const timeout = window.setTimeout(done, 3000);
-        videoWarmWaitersRef.current.push(done);
-      });
-    };
-
     const warmPresentationFonts = async () => {
       if (typeof document === 'undefined' || !('fonts' in document)) return;
       try {
@@ -681,7 +661,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
             document.fonts.load('400 14px "IBM Plex Mono"'),
             document.fonts.ready,
           ]),
-          new Promise((r) => window.setTimeout(r, 1500)),
+          new Promise((r) => window.setTimeout(r, 1200)),
         ]);
       } catch {
         // Ignore font load errors gracefully
@@ -692,7 +672,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
       if (controller.signal.aborted) return;
       setLoadState({
         ...progress,
-        // Keep loader at 99% until effects, audio tracks, fonts, and video decoders finish warming
+        // Keep loader at 99% until effects, audio tracks, and fonts finish warming
         progressPercent: Math.min(99, progress.progressPercent),
         isReady: false,
         error: null,
@@ -708,33 +688,12 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
         setInMemoryUrls(urlMap);
         setBlobsDownloaded(true);
 
-        // Pre-bake all 5 atmosphere canvas effects & particle pools synchronously for current viewport
+        // Pre-bake compact atmosphere canvas effects & particle pools synchronously for current viewport
         warmSlideAtmosphereCache(window.innerWidth, window.innerHeight);
-
-        const warmAllImages = async () => {
-          const allImageSources = Array.from(
-            new Set([
-              ...HONORABLE_MENTION_IMAGES.map((item) => item.src),
-              ...PRESENTATION_SLIDE_IMAGES.map((item) => item.src),
-            ])
-          );
-          await Promise.allSettled(
-            allImageSources.map(async (src) => {
-              const img = new Image();
-              img.decoding = 'async';
-              img.src = urlMap[src] ?? src;
-              if (typeof img.decode === 'function') {
-                await img.decode();
-              }
-            })
-          );
-        };
 
         await Promise.all([
           warmPresentationFonts(),
           presentationMusic.warmThemes(urlMap),
-          warmAllImages(),
-          waitForVideosPrewarm(),
         ]);
 
         if (controller.signal.aborted) return;
@@ -925,9 +884,32 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // Pointer drag / 2D slide gesture matching the main site's single-axis locked sliding feel
+  // Zero-re-render pointer drag: updates track transform & backdrop color directly via rAF
   useEffect(() => {
     if (phase !== 'presenting') return;
+
+    const applyLiveDragStyles = () => {
+      dragRafRef.current = 0;
+      const { x, y } = dragOffsetRef.current;
+      const track = trackRef.current;
+      if (track) {
+        track.style.transition = 'none';
+        track.style.transform = `translate3d(calc(${-activeIndex * 100}vw + ${x}px), calc(${-verticalDepth * 100}vh + ${y}px), 0)`;
+      }
+      const container = containerRef.current;
+      if (container) {
+        container.style.transition = 'none';
+        const morphed = getInterpolatedPaletteForDrag(
+          activeIndex,
+          x,
+          viewportSize.width,
+          verticalDepth,
+          y,
+          viewportSize.height
+        );
+        container.style.backgroundColor = morphed.backgroundHex;
+      }
+    };
 
     const onPointerMove = (e: PointerEvent) => {
       if (!dragRef.current.active) return;
@@ -945,7 +927,11 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
 
       dragRef.current.dx = lockedDx;
       dragRef.current.dy = lockedDy;
-      setDragOffset({ x: lockedDx * 0.42, y: lockedDy * 0.42 });
+      dragOffsetRef.current.x = lockedDx * 0.42;
+      dragOffsetRef.current.y = lockedDy * 0.42;
+      if (dragRafRef.current === 0) {
+        dragRafRef.current = window.requestAnimationFrame(applyLiveDragStyles);
+      }
     };
 
     const onPointerUp = (e: PointerEvent) => {
@@ -958,10 +944,33 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
       dragRef.current.dx = 0;
       dragRef.current.dy = 0;
       dragRef.current.lockedAxis = null;
-      setIsDragging(false);
-      setDragOffset({ x: 0, y: 0 });
+      if (dragRafRef.current !== 0) {
+        window.cancelAnimationFrame(dragRafRef.current);
+        dragRafRef.current = 0;
+      }
+      dragOffsetRef.current.x = 0;
+      dragOffsetRef.current.y = 0;
 
       const { dRow, dCol } = resolveSwipeDelta(dx, dy, 24);
+      const nextCoord =
+        dRow !== 0 || dCol !== 0
+          ? movePresentationCoord(activeIndex, verticalDepth, dRow, dCol)
+          : { activeIndex, verticalDepth };
+
+      const track = trackRef.current;
+      if (track) {
+        track.style.transition = 'transform 680ms cubic-bezier(0.22, 1, 0.36, 1)';
+        track.style.transform = `translate3d(${-nextCoord.activeIndex * 100}vw, ${-nextCoord.verticalDepth * 100}vh, 0)`;
+      }
+      const container = containerRef.current;
+      if (container) {
+        container.style.transition = 'background-color 640ms cubic-bezier(0.22, 1, 0.36, 1)';
+        container.style.backgroundColor = getBackdropPaletteForSlideIndex(
+          nextCoord.activeIndex,
+          nextCoord.verticalDepth
+        ).backgroundHex;
+      }
+
       if (dRow !== 0 || dCol !== 0) {
         stepCoord(dRow, dCol);
       }
@@ -971,11 +980,15 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
     window.addEventListener('pointerup', onPointerUp, { passive: true });
     window.addEventListener('pointercancel', onPointerUp, { passive: true });
     return () => {
+      if (dragRafRef.current !== 0) {
+        window.cancelAnimationFrame(dragRafRef.current);
+        dragRafRef.current = 0;
+      }
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
     };
-  }, [phase, activeIndex, verticalDepth, stepCoord]);
+  }, [phase, activeIndex, verticalDepth, viewportSize.width, viewportSize.height, stepCoord]);
 
   const handleContainerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (phase !== 'presenting' || enlargedHonorableIndex !== null || showReferences) return;
@@ -986,7 +999,6 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
       presentationMusic.playTheme(getThemeForSlideIndex(activeIndex), inMemoryUrls);
     }
 
-    setIsDragging(true);
     dragRef.current = {
       active: true,
       pointerId: e.pointerId,
@@ -1026,16 +1038,10 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
   const isVideoActive = isVideoSlideIndex(activeIndex);
   const shouldShowAtmosphere =
     phase === 'presenting' && !isIntroSlideIndex(activeIndex) && !isVideoActive;
-  const continuousSlideOffset = activeIndex - dragOffset.x / Math.max(1, viewportSize.width);
-  const continuousVerticalOffset = verticalDepth - dragOffset.y / Math.max(1, viewportSize.height);
-  const liveBackdropPalette = getInterpolatedPaletteForDrag(
-    activeIndex,
-    dragOffset.x,
-    viewportSize.width,
-    verticalDepth,
-    dragOffset.y,
-    viewportSize.height
-  );
+  const isPurpleCrtOverlayActive =
+    phase === 'presenting' &&
+    (activeIndex === PURPLE_ONE_SLIDE_INDEX || activeIndex === PURPLE_TWO_SLIDE_INDEX);
+  const liveBackdropPalette = getBackdropPaletteForSlideIndex(activeIndex, verticalDepth);
   const volumePercent = Math.round(clampPresentationVolume(globalVolume) * 100);
   const volumeTrackFillPct = (volumePercent / 200) * 100;
 
@@ -1045,9 +1051,10 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 w-screen h-screen bg-[#000000] overflow-hidden">
-      {/* Keep all 18 horizontal slides + 5 downward panels + pre-baked atmosphere & 4 video decoders mounted in memory once Blobs finish downloading, hidden cleanly behind the loader until ready */}
+      {/* Keep active slide +/- 1 horizontal neighbor + downward panels mounted in RAM while hidden behind loader until ready */}
       {hasLoadedUrls && (
         <div
+          ref={containerRef}
           role="region"
           aria-label="a special presentation"
           aria-hidden={phase !== 'presenting' ? 'true' : undefined}
@@ -1063,42 +1070,39 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
             color: liveBackdropPalette.textHex,
             visibility: phase === 'presenting' ? 'visible' : 'hidden',
             pointerEvents: phase === 'presenting' ? 'auto' : 'none',
-            transition: isDragging
-              ? 'none'
-              : 'background-color 820ms cubic-bezier(0.22, 1, 0.36, 1), color 680ms cubic-bezier(0.22, 1, 0.36, 1)',
+            transition: 'background-color 640ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
           className={`relative w-full h-full overflow-hidden select-none cursor-grab active:cursor-grabbing ${
             phase === 'presenting' ? 'animate-presentation-enter' : ''
           }`}
         >
-      {/* Shared persistent section atmosphere with 2D parallax so same-color slides and downward panels feel spatial without restarting CRT/effects */}
+      {/* Shared persistent section atmosphere with 2D parallax */}
       <SlideAtmosphereCanvas
         theme={activeSectionTheme}
         isActive={shouldShowAtmosphere}
-        slideOffset={continuousSlideOffset}
-        verticalOffset={continuousVerticalOffset}
+        slideOffset={activeIndex}
+        verticalOffset={verticalDepth}
+        suppressOverlayParticles={isPurpleCrtOverlayActive}
+        dragOffsetRef={dragOffsetRef}
       />
 
-      {/* Transparent rain + CRT scanline overlay extending cleanly over Purple Slide 1 (plus downward panels) and Purple Slide 2 */}
+      {/* Single-pass rain + CRT sweep & scanlines over Purple Slide 1 (plus downward panels) and Purple Slide 2 */}
       <SlideAtmosphereCanvas
         theme="magenta"
         overlayMode="rain-crt-only"
-        isActive={
-          phase === 'presenting' &&
-          (activeIndex === PURPLE_ONE_SLIDE_INDEX || activeIndex === PURPLE_TWO_SLIDE_INDEX)
-        }
-        slideOffset={continuousSlideOffset}
-        verticalOffset={continuousVerticalOffset}
+        isActive={isPurpleCrtOverlayActive}
+        slideOffset={activeIndex}
+        verticalOffset={verticalDepth}
+        dragOffsetRef={dragOffsetRef}
       />
 
-      {/* Full in-memory 2D slide track: keeps horizontal slides & 5 downward Blade Runner panels alive in RAM */}
+      {/* Full in-memory 2D slide track */}
       <div
+        ref={trackRef}
         style={{
           width: `${TOTAL_PRESENTATION_SLIDES * 100}vw`,
-          transform: `translate3d(calc(${-activeIndex * 100}vw + ${dragOffset.x}px), calc(${-verticalDepth * 100}vh + ${dragOffset.y}px), 0)`,
-          transition: isDragging
-            ? 'none'
-            : 'transform 760ms cubic-bezier(0.22, 1, 0.36, 1)',
+          transform: `translate3d(${-activeIndex * 100}vw, ${-verticalDepth * 100}vh, 0)`,
+          transition: 'transform 680ms cubic-bezier(0.22, 1, 0.36, 1)',
         }}
         className="relative z-10 h-full will-change-transform"
       >
@@ -1120,24 +1124,11 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                 style={{
                   left: `${idx * 100}vw`,
                   backgroundColor: 'transparent',
-                  color: isActiveSlide ? backdropPalette.textHex : liveBackdropPalette.textHex,
+                  color: isActiveSlide ? backdropPalette.textHex : slidePalette.textHex,
                   visibility: isNearActive ? 'visible' : 'hidden',
                   pointerEvents: isNearActive ? 'auto' : 'none',
-                  opacity:
-                    slide.kind === 'video'
-                      ? isActiveSlide
-                        ? 1
-                        : isDragging
-                          ? 0.72
-                          : 0.92
-                      : isActiveSlide
-                        ? 1
-                        : isDragging
-                          ? 0.88
-                          : 1,
-                  transition: isDragging
-                    ? 'none'
-                    : 'opacity 560ms cubic-bezier(0.22, 1, 0.36, 1), color 680ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  opacity: isActiveSlide ? 1 : 0.92,
+                  transition: 'opacity 480ms cubic-bezier(0.22, 1, 0.36, 1)',
                 }}
                 className="absolute top-0 w-screen h-screen overflow-hidden flex items-center justify-center"
               >
@@ -1197,6 +1188,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                         <img
                           src={resolvedImgSrc}
                           alt={slide.image.alt}
+                          decoding="async"
                           referrerPolicy="no-referrer"
                           draggable={false}
                           style={isG3Asset ? undefined : { borderColor: slidePalette.borderHex }}
@@ -1241,13 +1233,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
 
                     return (
                       <article
-                        style={{
-                          transform: isActiveSlide ? 'scale(1)' : 'scale(0.95)',
-                          transition: isDragging
-                            ? 'none'
-                            : 'transform 760ms cubic-bezier(0.22, 1, 0.36, 1)',
-                        }}
-                        className={`relative z-10 w-full px-6 sm:px-14 lg:px-20 pt-8 pb-10 sm:py-12 flex flex-col gap-5 sm:gap-8 text-left will-change-transform ${
+                        className={`relative z-10 w-full px-6 sm:px-14 lg:px-20 pt-8 pb-10 sm:py-12 flex flex-col gap-5 sm:gap-8 text-left ${
                           isR1Asset ? 'max-w-[1380px]' : 'max-w-[1300px]'
                         }`}
                       >
@@ -1273,12 +1259,8 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                   <div
                     style={{
                       color: slidePalette.textHex,
-                      transform: isActiveSlide ? 'scale(1)' : 'scale(0.95)',
-                      transition: isDragging
-                        ? 'none'
-                        : 'transform 760ms cubic-bezier(0.22, 1, 0.36, 1)',
                     }}
-                    className="relative z-10 w-full max-w-[1380px] h-full max-h-full px-3 sm:px-6 lg:px-10 phone-landscape:!px-6 flex flex-col will-change-transform"
+                    className="relative z-10 w-full max-w-[1380px] h-full max-h-full px-3 sm:px-6 lg:px-10 phone-landscape:!px-6 flex flex-col"
                   >
                     <div aria-hidden="true" className="flex-1 basis-0 min-h-4 sm:min-h-6 phone-landscape:!min-h-2 shrink-0" />
                     <header className="flex items-baseline justify-start shrink-0">
@@ -1325,6 +1307,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                                     <img
                                       src={resolvedSrc}
                                       alt={item.alt}
+                                      decoding="async"
                                       referrerPolicy="no-referrer"
                                       draggable={false}
                                       className="rounded-sm max-h-full max-w-full w-auto h-auto object-contain pointer-events-none select-none transition-transform duration-200 group-hover:scale-[1.02]"
@@ -1349,12 +1332,8 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                   <div
                     style={{
                       color: slidePalette.textHex,
-                      transform: isActiveSlide ? 'scale(1)' : 'scale(0.95)',
-                      transition: isDragging
-                        ? 'none'
-                        : 'transform 760ms cubic-bezier(0.22, 1, 0.36, 1)',
                     }}
-                    className="relative z-10 w-full max-w-6xl px-8 sm:px-16 flex items-center justify-center text-center will-change-transform"
+                    className="relative z-10 w-full max-w-6xl px-8 sm:px-16 flex items-center justify-center text-center"
                   >
                     <h2 className="font-redaction-35 text-[2.75rem] sm:text-[4.25rem] md:text-[5rem] lg:text-[5.75rem] font-normal tracking-tight leading-[1.08]">
                       {slide.text}
@@ -1364,12 +1343,8 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                   <div
                     style={{
                       color: slidePalette.textHex,
-                      transform: isActiveSlide ? 'scale(1)' : 'scale(0.95)',
-                      transition: isDragging
-                        ? 'none'
-                        : 'transform 760ms cubic-bezier(0.22, 1, 0.36, 1)',
                     }}
-                    className="relative z-10 w-full max-w-[96vw] px-4 sm:px-10 py-6 flex flex-col items-center justify-center gap-4 sm:gap-6 will-change-transform"
+                    className="relative z-10 w-full max-w-[96vw] px-4 sm:px-10 py-6 flex flex-col items-center justify-center gap-4 sm:gap-6"
                   >
                     <header className="w-full flex items-baseline justify-center text-center">
                       <h2 className="font-redaction-35 text-[1.85rem] sm:text-[2.65rem] lg:text-[3.35rem] font-normal tracking-tight leading-[1.12] m-0">
@@ -1379,6 +1354,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                     <img
                       src={inMemoryUrls[slide.image.src] ?? slide.image.src}
                       alt={slide.image.alt}
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       draggable={false}
                       className="rounded-sm max-h-[68vh] sm:max-h-[75vh] md:max-h-[79vh] max-w-[94vw] w-auto object-contain pointer-events-none select-none"
@@ -1388,12 +1364,8 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                   <div
                     style={{
                       color: slidePalette.textHex,
-                      transform: isActiveSlide ? 'scale(1)' : 'scale(0.95)',
-                      transition: isDragging
-                        ? 'none'
-                        : 'transform 760ms cubic-bezier(0.22, 1, 0.36, 1)',
                     }}
-                    className="relative z-10 w-full h-full px-2 sm:px-3 lg:px-4 pt-8 sm:pt-10 md:pt-12 pb-2 md:pb-0 flex flex-col items-center will-change-transform"
+                    className="relative z-10 w-full h-full px-2 sm:px-3 lg:px-4 pt-8 sm:pt-10 md:pt-12 pb-2 md:pb-0 flex flex-col items-center"
                   >
                     <div className="w-full grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 md:gap-3 items-start shrink-0">
                       <div className="flex flex-col items-center justify-start gap-2 sm:gap-3 w-full">
@@ -1403,6 +1375,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                         <img
                           src={inMemoryUrls[slide.leftImage.src] ?? slide.leftImage.src}
                           alt={slide.leftImage.alt}
+                          decoding="async"
                           referrerPolicy="no-referrer"
                           draggable={false}
                           className="rounded-sm w-auto max-w-full max-h-[28vh] sm:max-h-[34vh] md:max-h-none md:h-[min(64vh,27.2vw)] object-contain pointer-events-none select-none"
@@ -1415,6 +1388,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                         <img
                           src={inMemoryUrls[slide.rightImage.src] ?? slide.rightImage.src}
                           alt={slide.rightImage.alt}
+                          decoding="async"
                           referrerPolicy="no-referrer"
                           draggable={false}
                           className="rounded-sm w-auto max-w-full max-h-[28vh] sm:max-h-[34vh] md:max-h-none md:h-[min(64vh,27.2vw)] object-contain pointer-events-none select-none"
@@ -1474,16 +1448,15 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                         backgroundColor: 'transparent',
                         visibility: isNearDownward ? 'visible' : 'hidden',
                         pointerEvents: isNearDownward ? 'auto' : 'none',
-                        opacity: isDownwardActive ? 1 : isDragging ? 0.92 : 1,
-                        transition: isDragging
-                          ? 'none'
-                          : 'opacity 560ms cubic-bezier(0.22, 1, 0.36, 1)',
+                        opacity: isDownwardActive ? 1 : 0.92,
+                        transition: 'opacity 480ms cubic-bezier(0.22, 1, 0.36, 1)',
                       }}
                       className="absolute w-screen h-screen overflow-hidden flex items-center justify-center"
                     >
                       <img
                         src={inMemoryUrls[downSlide.image.src] ?? downSlide.image.src}
                         alt={downSlide.image.alt}
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         draggable={false}
                         className="w-[95vw] h-[94vh] object-contain pointer-events-none select-none rounded-sm"
@@ -1606,7 +1579,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                 : liveBackdropPalette.controlTextHex,
               borderColor: liveBackdropPalette.controlTextHex,
             }}
-            className="fixed bottom-6 left-6 sm:bottom-8 sm:left-10 z-50 min-h-[44px] px-5 py-2.5 border font-josefin-slab font-medium text-base sm:text-lg tracking-wide whitespace-nowrap shrink-0 backdrop-blur-sm hover:opacity-90 transition-colors cursor-pointer animate-abyss-button-in disabled:opacity-60 focus-visible:outline focus-visible:outline-2"
+            className="fixed bottom-6 left-6 sm:bottom-8 sm:left-10 z-50 min-h-[44px] px-5 py-2.5 border font-josefin-slab font-medium text-base sm:text-lg tracking-wide whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity cursor-pointer animate-abyss-button-in disabled:opacity-60 focus-visible:outline focus-visible:outline-2"
           >
             references
           </button>
@@ -1622,7 +1595,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
               color: liveBackdropPalette.controlTextHex,
               borderColor: liveBackdropPalette.controlTextHex,
             }}
-            className="fixed bottom-6 right-6 sm:bottom-8 sm:right-10 z-50 min-h-[44px] px-5 py-2.5 border font-josefin-slab font-medium text-base sm:text-lg tracking-wide whitespace-nowrap shrink-0 backdrop-blur-sm hover:opacity-90 transition-opacity cursor-pointer animate-abyss-button-in disabled:opacity-60 focus-visible:outline focus-visible:outline-2"
+            className="fixed bottom-6 right-6 sm:bottom-8 sm:right-10 z-50 min-h-[44px] px-5 py-2.5 border font-josefin-slab font-medium text-base sm:text-lg tracking-wide whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity cursor-pointer animate-abyss-button-in disabled:opacity-60 focus-visible:outline focus-visible:outline-2"
           >
             return to the abyss
           </button>
@@ -1639,7 +1612,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
           data-testid="presentation-references-dialog"
           data-no-drag
           onClick={() => setShowReferences(false)}
-          className="fixed inset-0 z-[45] bg-black/82 backdrop-blur-sm flex items-center justify-center px-4 sm:px-8 pt-10 pb-24"
+          className="fixed inset-0 z-[45] bg-black/88 flex items-center justify-center px-4 sm:px-8 pt-10 pb-24"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1786,7 +1759,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
               <MatrixRainCanvas />
             </div>
 
-            <div className="relative z-10 w-full max-w-lg border border-[#00FF66]/45 bg-[#020A04]/90 backdrop-blur-sm p-6 sm:p-8 flex flex-col gap-6 shadow-[0_0_40px_rgba(0,255,102,0.16)] animate-matrix-card-in">
+            <div className="relative z-10 w-full max-w-lg border border-[#00FF66]/45 bg-[#020A04]/95 p-6 sm:p-8 flex flex-col gap-6 shadow-[0_0_40px_rgba(0,255,102,0.16)] animate-matrix-card-in">
               <div className="flex items-baseline justify-between gap-4 border-b border-[#00FF66]/30 pb-4">
                 <h2 className="font-redaction-35 text-2xl sm:text-4xl font-normal tracking-tight text-[#8BFFAF]">
                   a special presentation

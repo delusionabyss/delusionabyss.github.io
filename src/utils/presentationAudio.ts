@@ -20,7 +20,6 @@ const SYNTH_PROFILES: Record<PresentationSectionTheme, SectionSynthProfile> = {
   green: {
     waveformA: 'sine',
     waveformB: 'triangle',
-    // Warm D Dorian pads
     chordsHz: [
       [146.83, 220.0, 261.63],
       [164.81, 246.94, 293.66],
@@ -32,7 +31,6 @@ const SYNTH_PROFILES: Record<PresentationSectionTheme, SectionSynthProfile> = {
   orange: {
     waveformA: 'triangle',
     waveformB: 'sine',
-    // Gentle F Lydian Rhodes shimmer
     chordsHz: [
       [174.61, 261.63, 329.63],
       [196.0, 293.66, 392.0],
@@ -44,7 +42,6 @@ const SYNTH_PROFILES: Record<PresentationSectionTheme, SectionSynthProfile> = {
   red: {
     waveformA: 'sawtooth',
     waveformB: 'sine',
-    // Moody muted C# minor pads
     chordsHz: [
       [138.59, 207.65, 246.94],
       [123.47, 185.0, 246.94],
@@ -56,7 +53,6 @@ const SYNTH_PROFILES: Record<PresentationSectionTheme, SectionSynthProfile> = {
   ivory: {
     waveformA: 'sine',
     waveformB: 'sine',
-    // Soft quiet Fmaj9 / Cmaj7 sunlit resonance
     chordsHz: [
       [174.61, 261.63, 329.63],
       [196.0, 293.66, 392.0],
@@ -68,7 +64,6 @@ const SYNTH_PROFILES: Record<PresentationSectionTheme, SectionSynthProfile> = {
   magenta: {
     waveformA: 'sine',
     waveformB: 'triangle',
-    // Dreamy G#m9 nocturne
     chordsHz: [
       [155.56, 233.08, 293.66],
       [146.83, 220.0, 277.18],
@@ -90,18 +85,23 @@ class PresentationMusicController {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private filter: BiquadFilterNode | null = null;
-  private elGain: GainNode | null = null;
+  private activeEntry: PreloadedTrackEntry | null = null;
   private preloadedTracks = new Map<PresentationSectionTheme, PreloadedTrackEntry>();
   private oscNodes: OscillatorNode[] = [];
   private chordTimer: number | null = null;
   private audioEl: HTMLAudioElement | null = null;
-  private fadeTimer: number | null = null;
+  private fadeRafId: number | null = null;
   private fadeProgress = 0;
+  private lastAppliedVolume = -1;
   private activeTheme: PresentationSectionTheme | null = null;
   private isPlaybackPending = false;
   private chordStep = 0;
   private masterVolume = 1;
   private currentTrackVolume = 1;
+
+  public getOrCreateSharedContext(): AudioContext | null {
+    return this.ensureContext();
+  }
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -126,57 +126,103 @@ class PresentationMusicController {
   }
 
   public unlock(): void {
-    const ctx = this.ensureContext();
-    if (ctx && ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
+    // Only resume an existing context if already initialized; native <audio> unlocks via play()
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
     }
   }
 
   private clearFadeTimer(): void {
-    if (this.fadeTimer !== null) {
-      window.clearInterval(this.fadeTimer);
-      this.fadeTimer = null;
+    if (this.fadeRafId !== null) {
+      window.cancelAnimationFrame(this.fadeRafId);
+      this.fadeRafId = null;
+    }
+  }
+
+  private ensureEntryBoostPipeline(entry: PreloadedTrackEntry): void {
+    if (entry.gain && entry.source) return;
+    try {
+      const ctx = this.ensureContext();
+      if (!ctx) return;
+      const gain = ctx.createGain();
+      gain.gain.value = entry.el.volume;
+      const source = ctx.createMediaElementSource(entry.el);
+      source.connect(gain);
+      gain.connect(ctx.destination);
+      entry.source = source;
+      entry.gain = gain;
+    } catch {
+      entry.source = null;
+      entry.gain = null;
     }
   }
 
   private applyElementGain(effectiveLinear: number, immediate = false): void {
-    if (!this.audioEl) return;
+    const entry = this.activeEntry;
+    const el = this.audioEl;
+    if (!el || !entry) return;
+
     const clamped = Math.max(0, Math.min(MAX_EFFECTIVE_AUDIO_GAIN, effectiveLinear));
-    if (this.elGain && this.ctx) {
-      this.audioEl.volume = 1;
+
+    // Only attach Web Audio MediaElementSourceNode when user explicitly boosts volume above 100%,
+    // keeping native hardware audio playback (zero software resampling / slowdown) at <= 100%.
+    if (!entry.gain && this.masterVolume > 1.001 && clamped > 1.001) {
+      this.ensureEntryBoostPipeline(entry);
+    }
+
+    if (entry.gain && this.ctx) {
+      if (this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+      el.volume = 1;
       const now = this.ctx.currentTime;
       if (immediate) {
-        this.elGain.gain.cancelScheduledValues(now);
-        this.elGain.gain.setValueAtTime(clamped, now);
+        entry.gain.gain.cancelScheduledValues(now);
+        entry.gain.gain.setValueAtTime(clamped, now);
       } else {
-        this.elGain.gain.setTargetAtTime(clamped, now, 0.015);
+        entry.gain.gain.setTargetAtTime(clamped, now, 0.02);
       }
-    } else {
-      this.audioEl.volume = Math.min(1, clamped);
+      this.lastAppliedVolume = clamped;
+      return;
+    }
+
+    const nativeVol = Math.min(1, clamped);
+    if (immediate || Math.abs(nativeVol - this.lastAppliedVolume) >= 0.004) {
+      el.volume = nativeVol;
+      this.lastAppliedVolume = nativeVol;
     }
   }
 
   private beginFadeIn(el: HTMLAudioElement): void {
     this.clearFadeTimer();
     this.fadeProgress = 0;
+    this.lastAppliedVolume = -1;
     this.applyElementGain(0, true);
     const startMs = performance.now();
+    let lastStepMs = startMs;
 
-    this.fadeTimer = window.setInterval(() => {
+    const step = (now: number) => {
       if (this.audioEl !== el) {
-        this.clearFadeTimer();
+        this.fadeRafId = null;
         return;
       }
-      const elapsed = performance.now() - startMs;
-      this.fadeProgress = computeFadeInMultiplier(elapsed, MUSIC_FADE_IN_DURATION_MS);
-      const target =
-        computeEffectiveAudioVolume(this.currentTrackVolume, this.masterVolume) *
-        this.fadeProgress;
-      this.applyElementGain(target);
-      if (this.fadeProgress >= 1) {
-        this.clearFadeTimer();
+      if (now - lastStepMs >= 33 || now - startMs >= MUSIC_FADE_IN_DURATION_MS) {
+        lastStepMs = now;
+        const elapsed = now - startMs;
+        this.fadeProgress = computeFadeInMultiplier(elapsed, MUSIC_FADE_IN_DURATION_MS);
+        const target =
+          computeEffectiveAudioVolume(this.currentTrackVolume, this.masterVolume) *
+          this.fadeProgress;
+        this.applyElementGain(target, this.fadeProgress >= 1);
+        if (this.fadeProgress >= 1) {
+          this.fadeRafId = null;
+          return;
+        }
       }
-    }, 16);
+      this.fadeRafId = window.requestAnimationFrame(step);
+    };
+
+    this.fadeRafId = window.requestAnimationFrame(step);
   }
 
   private getOrCreateTrackEntry(
@@ -196,25 +242,9 @@ class PresentationMusicController {
     const el = new Audio(src);
     el.loop = true;
     el.volume = 0;
-    el.preload = 'auto';
+    el.preload = 'metadata';
 
-    let source: MediaElementAudioSourceNode | null = null;
-    let gain: GainNode | null = null;
-    try {
-      const ctx = this.ensureContext();
-      if (ctx) {
-        gain = ctx.createGain();
-        gain.gain.value = 0;
-        source = ctx.createMediaElementSource(el);
-        source.connect(gain);
-        gain.connect(ctx.destination);
-      }
-    } catch {
-      source = null;
-      gain = null;
-    }
-
-    const entry: PreloadedTrackEntry = { src, el, source, gain };
+    const entry: PreloadedTrackEntry = { src, el, source: null, gain: null };
     this.preloadedTracks.set(theme, entry);
     return entry;
   }
@@ -246,11 +276,12 @@ class PresentationMusicController {
   private pauseActiveAudioElement(): void {
     this.clearFadeTimer();
     this.fadeProgress = 0;
-    if (this.elGain && this.ctx) {
+    this.lastAppliedVolume = -1;
+    if (this.activeEntry?.gain && this.ctx) {
       try {
         const now = this.ctx.currentTime;
-        this.elGain.gain.cancelScheduledValues(now);
-        this.elGain.gain.setValueAtTime(0, now);
+        this.activeEntry.gain.gain.cancelScheduledValues(now);
+        this.activeEntry.gain.gain.setValueAtTime(0, now);
       } catch {
         // Ignore
       }
@@ -265,7 +296,7 @@ class PresentationMusicController {
       }
       this.audioEl = null;
     }
-    this.elGain = null;
+    this.activeEntry = null;
   }
 
   private clearSynthNodes(): void {
@@ -285,9 +316,8 @@ class PresentationMusicController {
   }
 
   /**
-   * Preloads and pre-buffers every section's MP3 audio element upfront before
-   * entering presentation mode so switching between sections has zero parse or
-   * buffer stutter.
+   * Registers in-memory Blob URLs for every section MP3 without spawning 5
+   * simultaneous Web Audio / software decoder pipelines on low-RAM CPUs.
    */
   public async warmThemes(resolvedUrls: Record<string, string>): Promise<void> {
     if (typeof window === 'undefined') return;
@@ -301,7 +331,7 @@ class PresentationMusicController {
         const resolved = resolvedUrls[rawSrc] ?? rawSrc;
         const entry = this.getOrCreateTrackEntry(theme, resolved);
         const el = entry.el;
-        if (el.readyState >= 3) {
+        if (el.readyState >= 1) {
           return Promise.resolve();
         }
         return new Promise<void>((resolve) => {
@@ -309,23 +339,16 @@ class PresentationMusicController {
           const finish = () => {
             if (settled) return;
             settled = true;
-            el.removeEventListener('canplaythrough', finish);
+            el.removeEventListener('loadedmetadata', finish);
             el.removeEventListener('canplay', finish);
-            el.removeEventListener('loadeddata', finish);
             el.removeEventListener('error', finish);
             window.clearTimeout(timer);
             resolve();
           };
-          const timer = window.setTimeout(finish, 2500);
-          el.addEventListener('canplaythrough', finish, { once: true });
+          const timer = window.setTimeout(finish, 1200);
+          el.addEventListener('loadedmetadata', finish, { once: true });
           el.addEventListener('canplay', finish, { once: true });
-          el.addEventListener('loadeddata', finish, { once: true });
           el.addEventListener('error', finish, { once: true });
-          try {
-            el.load();
-          } catch {
-            finish();
-          }
         });
       })
     );
@@ -337,7 +360,7 @@ class PresentationMusicController {
       const target =
         computeEffectiveAudioVolume(this.currentTrackVolume, this.masterVolume) *
         this.fadeProgress;
-      this.applyElementGain(target);
+      this.applyElementGain(target, true);
     }
     if (this.ctx && this.masterGain && this.oscNodes.length > 0) {
       const now = this.ctx.currentTime;
@@ -388,18 +411,16 @@ class PresentationMusicController {
       const src = resolvedUrls?.[config.mp3Src] ?? config.mp3Src;
       const entry = this.getOrCreateTrackEntry(theme, src);
       const el = entry.el;
-      if (this.ctx && this.ctx.state === 'suspended') {
-        this.ctx.resume().catch(() => {});
-      }
       try {
         el.currentTime = 0;
       } catch {
         // Ignore seek before metadata
       }
+      this.activeEntry = entry;
       this.audioEl = el;
-      this.elGain = entry.gain;
       this.isPlaybackPending = false;
       this.fadeProgress = 0;
+      this.lastAppliedVolume = -1;
       this.applyElementGain(0, true);
 
       el.play()
@@ -441,7 +462,6 @@ class PresentationMusicController {
       return osc;
     });
 
-    // Very quiet ambient background level (~0.045 master gain) scaled by global volume
     this.masterGain.gain.cancelScheduledValues(now);
     this.masterGain.gain.setValueAtTime(0.0001, now);
     this.masterGain.gain.linearRampToValueAtTime(
@@ -478,4 +498,3 @@ class PresentationMusicController {
 }
 
 export const presentationMusic = new PresentationMusicController();
-

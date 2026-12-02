@@ -7,6 +7,7 @@ import {
   getAtmosphereSpotlightSpec,
   getEffectKindForTheme,
   stepAtmosphereParticle,
+  stepAtmosphereParticleInPlace,
   wrapParallaxCoord,
 } from './slideAtmosphere';
 
@@ -87,4 +88,17 @@ test('computeTheaterBeamWidth transitions continuously across all 3 red slides w
   const wRed2 = computeTheaterBeamWidth(10, viewportWidth);
   const wRed3 = computeTheaterBeamWidth(11, viewportWidth);
   assert.ok(wRed1 > wRed2 && wRed2 > wRed3);
+});
+
+test('stepAtmosphereParticleInPlace scales displacement by dtScale to keep full real-time speed on slow GPUs', () => {
+  const p1 = { x: 200, y: 100, vx: -1.5, vy: 8, size: 1.2, alpha: 0.25, phase: 0, length: 20 };
+  const p2 = { ...p1 };
+
+  stepAtmosphereParticleInPlace(p1, 'hologram-rain', 1440, 900, 0, 1);
+  stepAtmosphereParticleInPlace(p2, 'hologram-rain', 1440, 900, 0, 2);
+
+  assert.equal(p1.x, 198.5);
+  assert.equal(p1.y, 108);
+  assert.equal(p2.x, 197);
+  assert.equal(p2.y, 116);
 });

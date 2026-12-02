@@ -30,12 +30,11 @@ export const MatrixRainCanvas: React.FC = () => {
     let lastDrawMs = 0;
 
     const setupCanvas = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      width = window.innerWidth;
-      height = window.innerHeight;
-      canvas.width = Math.max(1, Math.floor(width * dpr));
-      canvas.height = Math.max(1, Math.floor(height * dpr));
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      width = Math.max(1, window.innerWidth);
+      height = Math.max(1, window.innerHeight);
+      canvas.width = width;
+      canvas.height = height;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
 
       // Fill pure CRT black initially
       ctx.fillStyle = '#010502';
@@ -87,6 +86,10 @@ export const MatrixRainCanvas: React.FC = () => {
     for (let k = 0; k < 14; k++) drawFrame();
 
     const tick = (now: number) => {
+      if (document.hidden) {
+        rafId = 0;
+        return;
+      }
       if (now - lastDrawMs >= FRAME_INTERVAL_MS) {
         lastDrawMs = now;
         drawFrame();
@@ -94,12 +97,23 @@ export const MatrixRainCanvas: React.FC = () => {
       rafId = window.requestAnimationFrame(tick);
     };
 
-    rafId = window.requestAnimationFrame(tick);
+    const handleVisibilityChange = () => {
+      if (!document.hidden && rafId === 0) {
+        lastDrawMs = performance.now();
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    if (!document.hidden) {
+      rafId = window.requestAnimationFrame(tick);
+    }
     window.addEventListener('resize', setupCanvas);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', setupCanvas);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, []);
 

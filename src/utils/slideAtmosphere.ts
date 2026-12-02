@@ -105,12 +105,13 @@ export function createAtmosphereParticles(
   return particles;
 }
 
-export function stepAtmosphereParticle(
+export function stepAtmosphereParticleInPlace(
   p: AtmosphereParticle,
   kind: AtmosphereEffectKind,
   width: number,
   height: number,
-  tickCount: number
+  tickCount: number,
+  dtScale = 1
 ): AtmosphereParticle {
   const safeW = Math.max(1, width);
   const safeH = Math.max(1, height);
@@ -120,8 +121,8 @@ export function stepAtmosphereParticle(
       ? 0
       : Math.sin(tickCount * 0.045 + p.phase) * 0.28;
 
-  let nx = p.x + p.vx + sway;
-  let ny = p.y + p.vy;
+  let nx = p.x + (p.vx + sway) * dtScale;
+  let ny = p.y + p.vy * dtScale;
 
   if (nx < -24) nx = safeW + 24;
   else if (nx > safeW + 24) nx = -24;
@@ -129,11 +130,21 @@ export function stepAtmosphereParticle(
   if (ny < -24) ny = safeH + 24;
   else if (ny > safeH + 24) ny = -24;
 
-  return {
-    ...p,
-    x: nx,
-    y: ny,
-  };
+  p.x = nx;
+  p.y = ny;
+  return p;
+}
+
+export function stepAtmosphereParticle(
+  p: AtmosphereParticle,
+  kind: AtmosphereEffectKind,
+  width: number,
+  height: number,
+  tickCount: number,
+  dtScale = 1
+): AtmosphereParticle {
+  const copy = { ...p };
+  return stepAtmosphereParticleInPlace(copy, kind, width, height, tickCount, dtScale);
 }
 
 /**
