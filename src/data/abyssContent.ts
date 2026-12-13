@@ -103,4 +103,72 @@ export const MORE_JULIA_IMAGES: JuliaGalleryItem[] = [
     src: './assets/aistudio/Screenshot_from_2026-11-27_20-12-10_17262cc5.png',
     alt: 'Julia bunny suit winking with peace sign 3D render in Blender',
   },
+  {
+    id: 'julia-18',
+    src: './assets/aistudio/Screenshot_from_2026-12-09_21-56-09_d0f09f20.png',
+    alt: 'Julia 3D model viewport screenshot in Blender',
+  },
 ];
+
+export interface JuliaRenderAttribution {
+  prefix: string;
+  modelUrl: string;
+  middle: string;
+  licenseUrl: string;
+  suffix: string;
+}
+
+export interface JuliaRenderItem {
+  id: string;
+  kind: 'image' | 'video';
+  src: string;
+  alt: string;
+  attribution?: JuliaRenderAttribution;
+}
+
+export const JULIA_RENDERS_ITEMS: JuliaRenderItem[] = [
+  {
+    id: 'render-1',
+    kind: 'image',
+    src: './assets/aistudio/julia1stcoverfinal_ea2ac8ec.png',
+    alt: 'Julia cover final 3D render',
+  },
+  {
+    id: 'render-2',
+    kind: 'image',
+    src: './assets/aistudio/bellynodofkawaii_2ff0c9fb.png',
+    alt: 'Julia stylized kawaii 3D render',
+  },
+  {
+    id: 'render-3',
+    kind: 'image',
+    src: './assets/aistudio/couch1_1_f73392b3.png',
+    alt: 'Julia couch scene 3D render',
+  },
+  {
+    id: 'render-4',
+    kind: 'image',
+    src: './assets/aistudio/1080p64maxsample16minsampleFASTdenoiseJULIALIGHTINGFIXEDin19SEC_80db914f.png',
+    alt: 'Julia beside Nissan Silvia 180sx 1080p Blender render',
+    attribution: {
+      prefix: '"Nissan Silvia 180sx [Free]" (',
+      modelUrl: 'https://skfb.ly/oREUU',
+      middle: ') by Black Snow is licensed under Creative Commons Attribution (',
+      licenseUrl: 'http://creativecommons.org/licenses/by/4.0/',
+      suffix: ').',
+    },
+  },
+  {
+    id: 'render-5',
+    kind: 'image',
+    src: './assets/aistudio/cyclesick_848ea24f.png',
+    alt: 'Julia Cycles 3D render',
+  },
+  {
+    id: 'render-6',
+    kind: 'video',
+    src: './assets/aistudio/juliacaramelldansen_efa084dd.mp4',
+    alt: 'Julia Caramelldansen 3D animation render',
+  },
+];
+

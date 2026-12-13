@@ -13,6 +13,7 @@ import {
 interface WestCreativePanelProps {
   onNavigateToLatestBlog: () => void;
   onOpenMoreJulia: () => void;
+  onOpenJuliaRenders: () => void;
   onOpenPresentation: () => void;
   isEnteringPresentation?: boolean;
   onModalOpenChange?: (isOpen: boolean) => void;
@@ -30,6 +31,7 @@ const UNIFORM_BUTTON_CLASS =
 export const WestCreativePanel: React.FC<WestCreativePanelProps> = ({
   onNavigateToLatestBlog,
   onOpenMoreJulia,
+  onOpenJuliaRenders,
   onOpenPresentation,
   isEnteringPresentation = false,
   onModalOpenChange,
@@ -380,7 +382,7 @@ export const WestCreativePanel: React.FC<WestCreativePanelProps> = ({
                   Julia
                 </div>
                 <div className="font-josefin-slab font-light text-base sm:text-lg md:text-[1.15rem] phone-landscape:text-sm text-[#EAE6DF]/80 group-hover:text-[#EAE6DF] transition-colors leading-snug whitespace-nowrap">
-                  3d model built in blender · wip
+                  3d model built in blender
                 </div>
               </div>
             </button>
@@ -524,13 +526,13 @@ export const WestCreativePanel: React.FC<WestCreativePanelProps> = ({
                 />
               ) : (
                 <div className="w-48 sm:w-56 aspect-[4/5] bg-[#111110] border border-[#EAE6DF]/20 flex items-center justify-center font-josefin-slab text-lg text-[#EAE6DF]/60 pointer-events-none">
-                  Julia (3D Model WIP)
+                  Julia (3D Model)
                 </div>
               )}
 
               <div className="flex flex-col justify-between gap-4 text-left">
                 <p className="font-josefin-slab font-light text-2xl sm:text-[1.7rem] text-[#EAE6DF]/90 leading-[1.55] tracking-wide">
-                  julia, a 3d model built in blender. wip. following{' '}
+                  julia, a 3d model built in blender. following{' '}
                   <a
                     href={TOMCAT_PLAYLIST_URL}
                     target="_blank"
@@ -544,20 +546,36 @@ export const WestCreativePanel: React.FC<WestCreativePanelProps> = ({
                   </a>
                 </p>
 
-                <button
-                  type="button"
-                  disabled={isJuliaMoving}
-                  onClick={() => {
-                    if (isJuliaMoving) return;
-                    soundEngine.playPop();
-                    setActiveModal(null);
-                    onOpenMoreJulia();
-                  }}
-                  data-no-drag
-                  className="inline-flex items-center self-start px-4 py-2 border border-[#EAE6DF]/30 bg-black text-[#EAE6DF]/85 font-josefin-slab text-base sm:text-lg tracking-wide hover:text-[#EAE6DF] hover:border-[#EAE6DF]/75 hover:bg-[#EAE6DF]/[0.05] transition-colors cursor-pointer focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#EAE6DF] disabled:pointer-events-none"
-                >
-                  more Julia
-                </button>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    disabled={isJuliaMoving}
+                    onClick={() => {
+                      if (isJuliaMoving) return;
+                      soundEngine.playPop();
+                      setActiveModal(null);
+                      onOpenMoreJulia();
+                    }}
+                    data-no-drag
+                    className="inline-flex items-center px-4 py-2 border border-[#EAE6DF]/30 bg-black text-[#EAE6DF]/85 font-josefin-slab text-base sm:text-lg tracking-wide hover:text-[#EAE6DF] hover:border-[#EAE6DF]/75 hover:bg-[#EAE6DF]/[0.05] transition-colors cursor-pointer focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#EAE6DF] disabled:pointer-events-none"
+                  >
+                    more Julia
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isJuliaMoving}
+                    onClick={() => {
+                      if (isJuliaMoving) return;
+                      soundEngine.playPop();
+                      setActiveModal(null);
+                      onOpenJuliaRenders();
+                    }}
+                    data-no-drag
+                    className="inline-flex items-center px-4 py-2 border border-[#EAE6DF]/30 bg-black text-[#EAE6DF]/85 font-josefin-slab text-base sm:text-lg tracking-wide hover:text-[#EAE6DF] hover:border-[#EAE6DF]/75 hover:bg-[#EAE6DF]/[0.05] transition-colors cursor-pointer focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#EAE6DF] disabled:pointer-events-none"
+                  >
+                    Julia renders
+                  </button>
+                </div>
               </div>
             </div>
           </div>

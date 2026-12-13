@@ -17,6 +17,7 @@ import { CornerCrypticPanel } from './components/CornerCrypticPanel';
 import { BlogPostPanel } from './components/BlogPostPanel';
 import { SecretSisterPanel } from './components/SecretSisterPanel';
 import { MoreJuliaPanel } from './components/MoreJuliaPanel';
+import { JuliaRendersPanel } from './components/JuliaRendersPanel';
 
 const loadPresentationModule = () => import('./components/PresentationMode');
 const PresentationMode = lazy(() =>
@@ -27,6 +28,7 @@ export default function App() {
   const [activePanel, setActivePanel] = useState<PanelId>('C');
   const [showSecretSister, setShowSecretSister] = useState<boolean>(false);
   const [showMoreJulia, setShowMoreJulia] = useState<boolean>(false);
+  const [showJuliaRenders, setShowJuliaRenders] = useState<boolean>(false);
   const [showPresentation, setShowPresentation] = useState<boolean>(false);
   const [isEnteringPresentation, setIsEnteringPresentation] = useState<boolean>(false);
   const [reopenJuliaCount, setReopenJuliaCount] = useState<number>(0);
@@ -75,6 +77,7 @@ export default function App() {
   const isNavigationLocked =
     showSecretSister ||
     showMoreJulia ||
+    showJuliaRenders ||
     showPresentation ||
     isEnteringPresentation ||
     isPanelModalOpen;
@@ -326,6 +329,7 @@ export default function App() {
           <WestCreativePanel
             onNavigateToLatestBlog={() => navigateToPanel(LATEST_BLOG_PANEL_ID)}
             onOpenMoreJulia={() => setShowMoreJulia(true)}
+            onOpenJuliaRenders={() => setShowJuliaRenders(true)}
             onOpenPresentation={handleOpenPresentation}
             isEnteringPresentation={isEnteringPresentation}
             onModalOpenChange={setIsPanelModalOpen}
@@ -374,6 +378,14 @@ export default function App() {
         <MoreJuliaPanel
           onReturn={() => {
             setShowMoreJulia(false);
+            setReopenJuliaCount((c) => c + 1);
+          }}
+        />
+      )}
+      {showJuliaRenders && (
+        <JuliaRendersPanel
+          onReturn={() => {
+            setShowJuliaRenders(false);
             setReopenJuliaCount((c) => c + 1);
           }}
         />
