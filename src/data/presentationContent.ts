@@ -5,10 +5,11 @@ import {
 
 export interface PresentationMusicTrackConfig {
   /**
-   * Drop an MP3 URL (e.g. './assets/audio/green.mp3') to override the built-in
+   * Drop an audio URL (e.g. './assets/audio/green.mp3') to override the built-in
    * quiet synthesized ambient loop for this colored section.
    */
   mp3Src?: string;
+  mimeType?: string;
   measuredLufs?: number;
   volume: number;
   label: string;
@@ -31,9 +32,10 @@ export const PRESENTATION_MUSIC_BY_THEME: Record<
     label: 'light orange section music',
   },
   red: {
-    mp3Src: './assets/aistudio/red_b3a20fe6.mp3',
-    measuredLufs: -17.1,
-    volume: computeNormalizedMusicVolume(-17.1),
+    mp3Src: './assets/aistudio/red_7ae1b541.ogg',
+    mimeType: 'audio/ogg',
+    measuredLufs: -17.4,
+    volume: computeNormalizedMusicVolume(-17.4),
     label: 'red section music',
   },
   ivory: {
@@ -63,6 +65,7 @@ export interface PresentationIntroSlide {
   slideNumber: number;
   title: string;
   subtitle: string;
+  signature?: string;
 }
 
 export interface PresentationCharacterSlide {
@@ -202,10 +205,17 @@ export interface PresentationGallerySlide {
   images: HonorableMentionItem[];
 }
 
+export interface DownwardIvorySlide {
+  row: number;
+  id: string;
+  text: string;
+}
+
 export interface PresentationStatementSlide {
   kind: 'statement';
   slideNumber: number;
   text: string;
+  downwardSlides?: DownwardIvorySlide[];
 }
 
 export interface DownwardPurpleSlide {
@@ -239,6 +249,14 @@ export type PresentationSlide =
   | PresentationPurpleHeroSlide
   | PresentationPurpleDuoSlide
   | PresentationVideoSlide;
+
+export const IVORY_DOWNWARD_SLIDES: DownwardIvorySlide[] = [
+  {
+    row: 1,
+    id: 'downward-ivory-questions',
+    text: 'feel free to ask questions!',
+  },
+];
 
 export const PURPLE_DOWNWARD_SLIDES: DownwardPurpleSlide[] = [
   {
@@ -304,6 +322,7 @@ export const PRESENTATION_SLIDES: PresentationSlide[] = [
     slideNumber: 1,
     title: 'characters',
     subtitle: 'everyone does this, right?',
+    signature: 'a.ch',
   },
   // Green section (slides 2-4 + video 5)
   {
@@ -329,7 +348,7 @@ export const PRESENTATION_SLIDES: PresentationSlide[] = [
     slideNumber: 3,
     layout: 'image-left-text-right',
     paragraphs: [
-      "at the beginning of the movie, mitchie tries her best to fit in, she does eventually, but later realizes she doesn't want to fit in. she becomes her own person.",
+      "at the beginning of the movie, Mitchie tries her best to fit in, she does eventually, but later realizes she doesn't ***want*** to fit in. she becomes her own person.",
     ],
     image: {
       src: './assets/aistudio/g2_25acc312.jpg',
@@ -346,7 +365,7 @@ export const PRESENTATION_SLIDES: PresentationSlide[] = [
     header: 'fun fact',
     headerPlacement: 'above-text',
     paragraphs: [
-      'Demi Lovato Holds a Brazilian jiu-jitsu blue belt. She actively trains in multiple combat sports, including boxing, kickboxing, and Muay Thai.',
+      'Demi Lovato holds a Brazilian jiu-jitsu blue belt. she actively trains in multiple combat sports, including boxing, kickboxing, and Muay Thai.',
     ],
     image: {
       src: './assets/aistudio/g3_7f594e4f.jpg',
@@ -369,7 +388,7 @@ export const PRESENTATION_SLIDES: PresentationSlide[] = [
     header: 'Michael Cera',
     headerPlacement: 'top',
     paragraphs: [
-      'Cera is an actor known for his awkward charm, and memorable performances.',
+      'Cera is a Canadian actor known for his coyness (timid/playful shyness), and funny interactions with others.',
     ],
     quote: `"I don't want to blame it all on 9/11, but it certainly didn't help."`,
     image: {
@@ -385,8 +404,7 @@ export const PRESENTATION_SLIDES: PresentationSlide[] = [
     slideNumber: 7,
     layout: 'image-left-text-right',
     paragraphs: [
-      "all the characters he plays are very similar, it almost feels like he's playing himself wherever he gets cast. very self-aware.",
-      'he has that kind of fun/awkward quality to him. his way of being, paired with his sarcastic humor make for very funny situations.',
+      "**Evan from Superbad (2007)** for example, is finishing up his last year of high school, and the uncertainty of what will happen to him and his best friend after it's all over really takes a toll on him, even if he tries to hide it, he's not doing a great job at it.",
     ],
     image: {
       src: './assets/aistudio/y2_7f718302.jpg',
@@ -403,7 +421,7 @@ export const PRESENTATION_SLIDES: PresentationSlide[] = [
     header: 'fun fact',
     headerPlacement: 'above-text',
     paragraphs: [
-      'Michael Cera refuses to own a smartphone. He avoids social media entirely and famously uses a basic flip phone, saying the constant connectivity of modern smartphones feels overwhelming.',
+      'Michael Cera refuses to own a smartphone. he avoids social media entirely and famously uses a basic flip phone, saying the constant connectivity of modern smartphones feels overwhelming.',
     ],
     image: {
       src: './assets/aistudio/y3_0c2f999c.jpg',
@@ -460,7 +478,7 @@ export const PRESENTATION_SLIDES: PresentationSlide[] = [
     header: 'fun fact',
     headerPlacement: 'above-text',
     paragraphs: [
-      'The well-known video game piracy website "FitGirl Repacks" uses a picture of Audrey Tautou from "Amélie" as its logo and website icon. That\'s how i found out about the movie.',
+      'the well-known video game piracy website "FitGirl Repacks" uses a picture of Audrey Tautou from "Amélie" as its logo and website icon. that\'s how i found out about the movie.',
     ],
     image: {
       src: './assets/aistudio/r3_20c6109c.png',
@@ -486,6 +504,7 @@ export const PRESENTATION_SLIDES: PresentationSlide[] = [
     kind: 'statement',
     slideNumber: 15,
     text: 'who do you relate to?',
+    downwardSlides: IVORY_DOWNWARD_SLIDES,
   },
   // Purple section (slide 16 + 5 downwards, slide 17, video 18)
   {

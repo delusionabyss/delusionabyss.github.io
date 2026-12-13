@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import {
+  DownwardIvorySlide,
   DownwardPurpleSlide,
   HONORABLE_MENTION_IMAGES,
   HonorableMentionItem,
@@ -24,8 +25,10 @@ import {
   TOTAL_PRESENTATION_SLIDES,
   VOLUME_SLIDER_IDLE_HIDE_MS,
   clampPresentationVolume,
+  getAudioMimeTypeForPath,
   getBackdropPaletteForSlideIndex,
   getDragBackdropTarget,
+  getMaxVerticalDepthForSlide,
   getPaletteForSlideIndex,
   getThemeForSlideIndex,
   isIntroSlideIndex,
@@ -371,7 +374,7 @@ function buildAssetManifest(): PresentationAssetDescriptor[] {
       pushUnique({
         key: track.mp3Src,
         url: track.mp3Src,
-        mimeType: 'audio/mpeg',
+        mimeType: track.mimeType ?? getAudioMimeTypeForPath(track.mp3Src),
       });
     }
   }
@@ -687,7 +690,10 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
             document.fonts.load('400 36px "Redaction 35"'),
             document.fonts.load('300 24px "Josefin Slab"'),
             document.fonts.load('500 24px "Josefin Slab"'),
+            document.fonts.load('700 24px "Josefin Slab"'),
+            document.fonts.load('italic 700 24px "Josefin Slab"'),
             document.fonts.load('400 14px "IBM Plex Mono"'),
+            document.fonts.load('400 72px "Ballet"'),
             document.fonts.ready,
           ]),
           new Promise((r) => window.setTimeout(r, 1200)),
@@ -1044,7 +1050,8 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
 
       const axis = dragRef.current.lockedAxis;
       const lockedDx = axis === 'x' && verticalDepth === 0 ? rawDx : 0;
-      const lockedDy = axis === 'y' && activeIndex === PURPLE_ONE_SLIDE_INDEX ? rawDy : 0;
+      const lockedDy =
+        axis === 'y' && getMaxVerticalDepthForSlide(activeIndex) > 0 ? rawDy : 0;
 
       dragRef.current.dx = lockedDx;
       dragRef.current.dy = lockedDy;
@@ -1154,7 +1161,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
     const now = performance.now();
     if (now - wheelCooldownRef.current < 480) return;
 
-    if (activeIndex === PURPLE_ONE_SLIDE_INDEX) {
+    if (getMaxVerticalDepthForSlide(activeIndex) > 0) {
       if (Math.abs(e.deltaX) > 22 || Math.abs(e.deltaY) > 22) {
         const { dRow, dCol } = resolveSwipeDelta(-e.deltaX * 1.6, -e.deltaY * 1.6, 24);
         if (dRow !== 0 || dCol !== 0) {
@@ -1259,7 +1266,7 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
           const isActiveSlide = phase === 'presenting' && idx === activeIndex && verticalDepth === 0;
           const isNearActive =
             shouldMountSlideInWindow(idx, activeIndex, 1) &&
-            (verticalDepth === 0 || idx === PURPLE_ONE_SLIDE_INDEX);
+            (verticalDepth === 0 || idx === activeIndex);
           if (!isNearActive) return null;
 
           const slidePalette = getPaletteForSlideIndex(idx);
@@ -1302,14 +1309,24 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                 )}
 
                 {slide.kind === 'intro' ? (
-                  <div className="relative z-10 w-full max-w-3xl px-7 sm:px-20 md:px-24 sm:-translate-x-10 md:-translate-x-14 flex flex-col items-start text-left gap-6">
-                    <h2 className="font-redaction-35 text-[3.375rem] sm:text-[4.5rem] md:text-[5.625rem] font-normal tracking-tight text-[#EAE6DF] leading-[1.08]">
-                      {slide.title}
-                    </h2>
-                    <p className="m-0 font-josefin-slab font-light text-[1.875rem] sm:text-[2.25rem] md:text-[2.55rem] text-[#EAE6DF]/85 leading-relaxed tracking-wide">
-                      {slide.subtitle}
-                    </p>
-                  </div>
+                  <>
+                    <div className="relative z-10 w-full max-w-3xl px-7 sm:px-20 md:px-24 sm:-translate-x-10 md:-translate-x-14 flex flex-col items-start text-left gap-6">
+                      <h2 className="font-redaction-35 text-[3.375rem] sm:text-[4.5rem] md:text-[5.625rem] font-normal tracking-tight text-[#EAE6DF] leading-[1.08]">
+                        {slide.title}
+                      </h2>
+                      <p className="m-0 font-josefin-slab font-light text-[1.875rem] sm:text-[2.25rem] md:text-[2.55rem] text-[#EAE6DF]/85 leading-relaxed tracking-wide">
+                        {slide.subtitle}
+                      </p>
+                    </div>
+                    {slide.signature && (
+                      <p
+                        data-testid="presentation-intro-signature"
+                        className="m-0 absolute z-10 bottom-8 sm:bottom-12 right-[10%] sm:right-[14%] md:right-[16%] font-ballet font-normal text-5xl sm:text-7xl md:text-[6.25rem] tracking-wide leading-none text-[#EAE6DF]/85 select-none pointer-events-none"
+                      >
+                        {slide.signature}
+                      </p>
+                    )}
+                  </>
                 ) : slide.kind === 'character' ? (
                   (() => {
                     const isG3Asset = slide.image.src.includes('g3_');
@@ -1364,7 +1381,33 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                         <div className="flex flex-col gap-4 sm:gap-6 font-josefin-slab font-medium text-[1.14rem] sm:text-[1.5rem] lg:text-[1.78rem] leading-[1.52] tracking-[0.008em]">
                           {slide.paragraphs.map((paragraph, pIdx) => (
                             <p key={pIdx} className="m-0">
-                              {paragraph}
+                              {paragraph
+                                .split(/(\*\*\*[^*]+\*\*\*|\*\*[^*]+\*\*)/g)
+                                .map((segment, segIdx) => {
+                                  if (
+                                    segment.startsWith('***') &&
+                                    segment.endsWith('***') &&
+                                    segment.length > 6
+                                  ) {
+                                    return (
+                                      <strong key={segIdx} className="font-bold italic">
+                                        {segment.slice(3, -3)}
+                                      </strong>
+                                    );
+                                  }
+                                  if (
+                                    segment.startsWith('**') &&
+                                    segment.endsWith('**') &&
+                                    segment.length > 4
+                                  ) {
+                                    return (
+                                      <strong key={segIdx} className="font-bold">
+                                        {segment.slice(2, -2)}
+                                      </strong>
+                                    );
+                                  }
+                                  return segment;
+                                })}
                             </p>
                           ))}
                         </div>
@@ -1588,6 +1631,58 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                   />
                 )}
               </section>
+
+              {slide.kind === 'statement' &&
+                slide.downwardSlides?.map((downSlide: DownwardIvorySlide) => {
+                  const isDownwardActive =
+                    phase === 'presenting' &&
+                    idx === activeIndex &&
+                    verticalDepth === downSlide.row;
+                  const isNearDownward =
+                    activeIndex === idx &&
+                    Math.abs(downSlide.row - verticalDepth) <= 1;
+                  if (!isNearDownward) return null;
+
+                  return (
+                    <section
+                      key={downSlide.id}
+                      aria-label={`Presentation slide ${slide.slideNumber} panel ${downSlide.row}`}
+                      aria-hidden={phase !== 'presenting' ? 'true' : undefined}
+                      data-testid={`presentation-ivory-downward-${downSlide.row}`}
+                      style={{
+                        left: `${idx * 100}vw`,
+                        top: `${downSlide.row * 100}vh`,
+                        backgroundColor: 'transparent',
+                        color: slidePalette.textHex,
+                        opacity: isDownwardActive ? 1 : 0.92,
+                        transition: 'opacity 480ms cubic-bezier(0.22, 1, 0.36, 1)',
+                      }}
+                      className="absolute w-screen h-screen overflow-hidden flex items-center justify-center"
+                    >
+                      <div
+                        aria-hidden="true"
+                        style={{
+                          background: `linear-gradient(to bottom, transparent 4%, ${slidePalette.borderHex} 22%, ${slidePalette.borderHex} 78%, transparent 96%)`,
+                          opacity: 0.78,
+                        }}
+                        className="absolute left-0 top-0 bottom-0 w-px pointer-events-none"
+                      />
+                      <div
+                        aria-hidden="true"
+                        style={{
+                          background: `linear-gradient(to right, ${slidePalette.borderHex}, transparent)`,
+                          opacity: 0.18,
+                        }}
+                        className="absolute left-0 top-0 bottom-0 w-36 pointer-events-none"
+                      />
+                      <div className="relative z-10 w-full max-w-6xl px-8 sm:px-16 flex items-center justify-center text-center">
+                        <h2 className="font-redaction-35 text-[2.75rem] sm:text-[4.25rem] md:text-[5rem] lg:text-[5.75rem] font-normal tracking-tight leading-[1.08]">
+                          {downSlide.text}
+                        </h2>
+                      </div>
+                    </section>
+                  );
+                })}
 
               {slide.kind === 'purple-hero' &&
                 PURPLE_DOWNWARD_SLIDES.map((downSlide: DownwardPurpleSlide) => {

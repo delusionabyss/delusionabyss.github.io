@@ -106,16 +106,37 @@ test('every section palette and downward Blade Runner palette achieves AAA reada
   assert.equal(getPaletteForSlideIndex(FINAL_PRESENTATION_SLIDE_INDEX).textHex, '#EAE6DF');
 });
 
-test('2D presentation coordinate logic restricts vertical travel to Purple Slide 1 (0..5) and prevents sideways escape while descended', () => {
+test('2D presentation coordinate logic restricts vertical travel to Relate (0..1) and Purple Slide 1 (0..5) and prevents sideways escape while descended', () => {
   assert.equal(clampVerticalDepth(0, 3), 0);
+  assert.equal(clampVerticalDepth(RELATE_SLIDE_INDEX, -1), 0);
+  assert.equal(clampVerticalDepth(RELATE_SLIDE_INDEX, 1), 1);
+  assert.equal(clampVerticalDepth(RELATE_SLIDE_INDEX, 4), 1);
   assert.equal(clampVerticalDepth(PURPLE_ONE_SLIDE_INDEX, -2), 0);
   assert.equal(clampVerticalDepth(PURPLE_ONE_SLIDE_INDEX, 3), 3);
   assert.equal(clampVerticalDepth(PURPLE_ONE_SLIDE_INDEX, 9), 5);
 
-  // Moving down on a non-purple slide does nothing
-  assert.deepEqual(movePresentationCoord(14, 0, 1, 0), { activeIndex: 14, verticalDepth: 0 });
-  // Stepping horizontally into Purple Slide 1 works at row 0
-  assert.deepEqual(movePresentationCoord(14, 0, 0, 1), {
+  // Moving down on a non-branching slide does nothing
+  assert.deepEqual(movePresentationCoord(13, 0, 1, 0), { activeIndex: 13, verticalDepth: 0 });
+  // Stepping down from "who do you relate to?" descends to "feel free to ask questions!" (row 1)
+  assert.deepEqual(movePresentationCoord(RELATE_SLIDE_INDEX, 0, 1, 0), {
+    activeIndex: RELATE_SLIDE_INDEX,
+    verticalDepth: 1,
+  });
+  // Sideways movement from "feel free to ask questions!" cannot jump onto Purple Slide 1 or back to Honorables
+  assert.deepEqual(movePresentationCoord(RELATE_SLIDE_INDEX, 1, 0, 1), {
+    activeIndex: RELATE_SLIDE_INDEX,
+    verticalDepth: 1,
+  });
+  assert.deepEqual(movePresentationCoord(RELATE_SLIDE_INDEX, 1, 0, -1), {
+    activeIndex: RELATE_SLIDE_INDEX,
+    verticalDepth: 1,
+  });
+  // Ascending back to "who do you relate to?" unlocks stepping right into Purple Slide 1
+  assert.deepEqual(movePresentationCoord(RELATE_SLIDE_INDEX, 1, -1, 0), {
+    activeIndex: RELATE_SLIDE_INDEX,
+    verticalDepth: 0,
+  });
+  assert.deepEqual(movePresentationCoord(RELATE_SLIDE_INDEX, 0, 0, 1), {
     activeIndex: PURPLE_ONE_SLIDE_INDEX,
     verticalDepth: 0,
   });
@@ -379,4 +400,12 @@ test('computeCachedImageDimensions preserves aspect ratio, avoids upscaling, and
     height: 1,
     shouldResize: false,
   });
+});
+
+test('getAudioMimeTypeForPath maps .ogg and .mp3 presentation tracks to proper MIME types', async () => {
+  const { getAudioMimeTypeForPath } = await import('./presentationLogic');
+
+  assert.equal(getAudioMimeTypeForPath('./assets/aistudio/red_7ae1b541.ogg'), 'audio/ogg');
+  assert.equal(getAudioMimeTypeForPath('./assets/aistudio/green_42f9f2e6.mp3'), 'audio/mpeg');
+  assert.equal(getAudioMimeTypeForPath('./assets/aistudio/red_7ae1b541.ogg?v=1'), 'audio/ogg');
 });

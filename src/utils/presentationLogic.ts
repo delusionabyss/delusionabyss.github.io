@@ -16,6 +16,7 @@ export const HONORABLE_MENTIONS_SLIDE_INDEX = 13; // 1-based slide 14
 export const RELATE_SLIDE_INDEX = 14; // 1-based slide 15
 export const PURPLE_ONE_SLIDE_INDEX = 15; // 1-based slide 16 (anchor for 5 downward panels)
 export const PURPLE_TWO_SLIDE_INDEX = 16; // 1-based slide 17
+export const DOWNWARD_IVORY_SLIDES_COUNT = 1;
 export const DOWNWARD_PURPLE_SLIDES_COUNT = 5;
 export const VIDEO_SLIDE_INDICES = [4, 8, 12, 17] as const; // 1-based slides: 5, 9, 13, 18
 export const FINAL_PRESENTATION_SLIDE_INDEX = TOTAL_PRESENTATION_SLIDES - 1;
@@ -136,11 +137,19 @@ export function clampPresentationSlideIndex(index: number): number {
   return Math.max(0, Math.min(FINAL_PRESENTATION_SLIDE_INDEX, Math.round(index)));
 }
 
+export function getMaxVerticalDepthForSlide(colIndex: number): number {
+  const safeCol = clampPresentationSlideIndex(colIndex);
+  if (safeCol === RELATE_SLIDE_INDEX) return DOWNWARD_IVORY_SLIDES_COUNT;
+  if (safeCol === PURPLE_ONE_SLIDE_INDEX) return DOWNWARD_PURPLE_SLIDES_COUNT;
+  return 0;
+}
+
 export function clampVerticalDepth(colIndex: number, depth: number): number {
-  if (clampPresentationSlideIndex(colIndex) !== PURPLE_ONE_SLIDE_INDEX) {
+  const maxDepth = getMaxVerticalDepthForSlide(colIndex);
+  if (maxDepth === 0) {
     return 0;
   }
-  return Math.max(0, Math.min(DOWNWARD_PURPLE_SLIDES_COUNT, Math.round(depth)));
+  return Math.max(0, Math.min(maxDepth, Math.round(depth)));
 }
 
 export function movePresentationCoord(
@@ -152,7 +161,7 @@ export function movePresentationCoord(
   const safeCol = clampPresentationSlideIndex(colIndex);
   const safeRow = clampVerticalDepth(safeCol, verticalDepth);
 
-  if (dRow !== 0 && safeCol === PURPLE_ONE_SLIDE_INDEX) {
+  if (dRow !== 0 && getMaxVerticalDepthForSlide(safeCol) > 0) {
     return {
       activeIndex: safeCol,
       verticalDepth: clampVerticalDepth(safeCol, safeRow + dRow),
@@ -324,7 +333,7 @@ export function getInterpolatedPaletteForDrag(
   const basePalette = getBackdropPaletteForSlideIndex(safeCol, safeRow);
 
   if (
-    safeCol === PURPLE_ONE_SLIDE_INDEX &&
+    getMaxVerticalDepthForSlide(safeCol) > 0 &&
     Math.abs(dragOffsetYPx) >= Math.abs(dragOffsetPx) &&
     Math.abs(dragOffsetYPx) >= 1 &&
     viewportHeight > 0
@@ -375,7 +384,7 @@ export function getDragBackdropTarget(
   const baseHex = getBackdropPaletteForSlideIndex(safeCol, safeRow).backgroundHex;
 
   if (
-    safeCol === PURPLE_ONE_SLIDE_INDEX &&
+    getMaxVerticalDepthForSlide(safeCol) > 0 &&
     Math.abs(dragOffsetYPx) >= Math.abs(dragOffsetPx) &&
     Math.abs(dragOffsetYPx) >= 1 &&
     viewportHeight > 0
@@ -607,4 +616,12 @@ export function computeEffectiveAudioVolume(
   );
   const raw = safeTrack * clampPresentationVolume(globalVolume);
   return Math.max(0, Math.min(MAX_EFFECTIVE_AUDIO_GAIN, Number(raw.toFixed(4))));
+}
+
+export function getAudioMimeTypeForPath(src: string): string {
+  const clean = src.split('?')[0].toLowerCase();
+  if (clean.endsWith('.ogg') || clean.endsWith('.oga')) return 'audio/ogg';
+  if (clean.endsWith('.wav')) return 'audio/wav';
+  if (clean.endsWith('.m4a') || clean.endsWith('.aac')) return 'audio/mp4';
+  return 'audio/mpeg';
 }
