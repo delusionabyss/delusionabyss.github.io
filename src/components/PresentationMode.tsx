@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import {
-  DownwardIvorySlide,
   DownwardPurpleSlide,
+  DownwardStatementSlide,
   HONORABLE_MENTION_IMAGES,
   HonorableMentionItem,
   PRESENTATION_MUSIC_BY_THEME,
@@ -1632,8 +1632,8 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                 )}
               </section>
 
-              {slide.kind === 'statement' &&
-                slide.downwardSlides?.map((downSlide: DownwardIvorySlide) => {
+              {(slide.kind === 'statement' || slide.kind === 'character') &&
+                slide.downwardSlides?.map((downSlide: DownwardStatementSlide) => {
                   const isDownwardActive =
                     phase === 'presenting' &&
                     idx === activeIndex &&
@@ -1648,7 +1648,11 @@ export const PresentationMode: React.FC<PresentationModeProps> = ({
                       key={downSlide.id}
                       aria-label={`Presentation slide ${slide.slideNumber} panel ${downSlide.row}`}
                       aria-hidden={phase !== 'presenting' ? 'true' : undefined}
-                      data-testid={`presentation-ivory-downward-${downSlide.row}`}
+                      data-testid={
+                        slide.kind === 'statement'
+                          ? `presentation-ivory-downward-${downSlide.row}`
+                          : `presentation-slide-${slide.slideNumber}-downward-${downSlide.row}`
+                      }
                       style={{
                         left: `${idx * 100}vw`,
                         top: `${downSlide.row * 100}vh`,

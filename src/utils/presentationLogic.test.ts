@@ -10,6 +10,7 @@ import {
   PRESENTATION_PALETTES,
   PURPLE_ONE_SLIDE_INDEX,
   PURPLE_TWO_SLIDE_INDEX,
+  RED_TWO_SLIDE_INDEX,
   RELATE_SLIDE_INDEX,
   TOTAL_PRESENTATION_SLIDES,
   VIDEO_SLIDE_INDICES,
@@ -108,6 +109,9 @@ test('every section palette and downward Blade Runner palette achieves AAA reada
 
 test('2D presentation coordinate logic restricts vertical travel to Relate (0..1) and Purple Slide 1 (0..5) and prevents sideways escape while descended', () => {
   assert.equal(clampVerticalDepth(0, 3), 0);
+  assert.equal(clampVerticalDepth(RED_TWO_SLIDE_INDEX, -1), 0);
+  assert.equal(clampVerticalDepth(RED_TWO_SLIDE_INDEX, 1), 1);
+  assert.equal(clampVerticalDepth(RED_TWO_SLIDE_INDEX, 4), 1);
   assert.equal(clampVerticalDepth(RELATE_SLIDE_INDEX, -1), 0);
   assert.equal(clampVerticalDepth(RELATE_SLIDE_INDEX, 1), 1);
   assert.equal(clampVerticalDepth(RELATE_SLIDE_INDEX, 4), 1);
@@ -117,6 +121,19 @@ test('2D presentation coordinate logic restricts vertical travel to Relate (0..1
 
   // Moving down on a non-branching slide does nothing
   assert.deepEqual(movePresentationCoord(13, 0, 1, 0), { activeIndex: 13, verticalDepth: 0 });
+  // Stepping down from Red Slide 2 ("life is all about perspective...") descends to row 1 and blocks sideways escape
+  assert.deepEqual(movePresentationCoord(RED_TWO_SLIDE_INDEX, 0, 1, 0), {
+    activeIndex: RED_TWO_SLIDE_INDEX,
+    verticalDepth: 1,
+  });
+  assert.deepEqual(movePresentationCoord(RED_TWO_SLIDE_INDEX, 1, 0, 1), {
+    activeIndex: RED_TWO_SLIDE_INDEX,
+    verticalDepth: 1,
+  });
+  assert.deepEqual(movePresentationCoord(RED_TWO_SLIDE_INDEX, 1, -1, 0), {
+    activeIndex: RED_TWO_SLIDE_INDEX,
+    verticalDepth: 0,
+  });
   // Stepping down from "who do you relate to?" descends to "feel free to ask questions!" (row 1)
   assert.deepEqual(movePresentationCoord(RELATE_SLIDE_INDEX, 0, 1, 0), {
     activeIndex: RELATE_SLIDE_INDEX,

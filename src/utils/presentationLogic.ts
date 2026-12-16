@@ -12,10 +12,12 @@ export interface PresentationPalette {
 
 export const TOTAL_PRESENTATION_SLIDES = 18;
 export const INTRO_PRESENTATION_SLIDE_INDEX = 0;
+export const RED_TWO_SLIDE_INDEX = 10; // 1-based slide 11 (second red slide)
 export const HONORABLE_MENTIONS_SLIDE_INDEX = 13; // 1-based slide 14
 export const RELATE_SLIDE_INDEX = 14; // 1-based slide 15
 export const PURPLE_ONE_SLIDE_INDEX = 15; // 1-based slide 16 (anchor for 5 downward panels)
 export const PURPLE_TWO_SLIDE_INDEX = 16; // 1-based slide 17
+export const DOWNWARD_RED_SLIDES_COUNT = 1;
 export const DOWNWARD_IVORY_SLIDES_COUNT = 1;
 export const DOWNWARD_PURPLE_SLIDES_COUNT = 5;
 export const VIDEO_SLIDE_INDICES = [4, 8, 12, 17] as const; // 1-based slides: 5, 9, 13, 18
@@ -139,6 +141,7 @@ export function clampPresentationSlideIndex(index: number): number {
 
 export function getMaxVerticalDepthForSlide(colIndex: number): number {
   const safeCol = clampPresentationSlideIndex(colIndex);
+  if (safeCol === RED_TWO_SLIDE_INDEX) return DOWNWARD_RED_SLIDES_COUNT;
   if (safeCol === RELATE_SLIDE_INDEX) return DOWNWARD_IVORY_SLIDES_COUNT;
   if (safeCol === PURPLE_ONE_SLIDE_INDEX) return DOWNWARD_PURPLE_SLIDES_COUNT;
   return 0;

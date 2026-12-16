@@ -77,6 +77,7 @@ export interface PresentationCharacterSlide {
   paragraphs: string[];
   quote?: string;
   image: PresentationImageRef;
+  downwardSlides?: DownwardStatementSlide[];
 }
 
 export interface PresentationVideoSlide {
@@ -205,17 +206,19 @@ export interface PresentationGallerySlide {
   images: HonorableMentionItem[];
 }
 
-export interface DownwardIvorySlide {
+export interface DownwardStatementSlide {
   row: number;
   id: string;
   text: string;
 }
 
+export type DownwardIvorySlide = DownwardStatementSlide;
+
 export interface PresentationStatementSlide {
   kind: 'statement';
   slideNumber: number;
   text: string;
-  downwardSlides?: DownwardIvorySlide[];
+  downwardSlides?: DownwardStatementSlide[];
 }
 
 export interface DownwardPurpleSlide {
@@ -250,7 +253,15 @@ export type PresentationSlide =
   | PresentationPurpleDuoSlide
   | PresentationVideoSlide;
 
-export const IVORY_DOWNWARD_SLIDES: DownwardIvorySlide[] = [
+export const RED_DOWNWARD_SLIDES: DownwardStatementSlide[] = [
+  {
+    row: 1,
+    id: 'downward-red-smile',
+    text: "do you have what it takes to put a smile on somebody's face?",
+  },
+];
+
+export const IVORY_DOWNWARD_SLIDES: DownwardStatementSlide[] = [
   {
     row: 1,
     id: 'downward-ivory-questions',
@@ -332,7 +343,7 @@ export const PRESENTATION_SLIDES: PresentationSlide[] = [
     header: 'Mitchie Torres - Camp Rock (2008)',
     headerPlacement: 'top',
     paragraphs: [
-      'Mitchie is an ambitious and passionate teenager who discovers her confidence and identity through music.',
+      'Mitchie is an **ambitious** and **passionate** teenager who discovers her **confidence** and identity through music.',
     ],
     quote: `"Well, you'll never know if you don't try."`,
     image: {
@@ -388,7 +399,7 @@ export const PRESENTATION_SLIDES: PresentationSlide[] = [
     header: 'Michael Cera',
     headerPlacement: 'top',
     paragraphs: [
-      'Cera is a Canadian actor known for his coyness (timid/playful shyness), and funny interactions with others.',
+      'Cera is a Canadian actor known for his **coyness** (timid/playful shyness), and **funny interactions** with others.',
     ],
     quote: `"I don't want to blame it all on 9/11, but it certainly didn't help."`,
     image: {
@@ -444,7 +455,7 @@ export const PRESENTATION_SLIDES: PresentationSlide[] = [
     header: 'Amélie - (2001)',
     headerPlacement: 'top',
     paragraphs: [
-      'Amélie is a shy, imaginative and attentive young woman who tries to live in the present moment.',
+      'Amélie is a **shy**, **imaginative** and **attentive** young woman who tries to live in the present moment.',
     ],
     quote: `"I am nobody's little weasel"`,
     image: {
@@ -470,6 +481,7 @@ export const PRESENTATION_SLIDES: PresentationSlide[] = [
       width: 1285,
       height: 812,
     },
+    downwardSlides: RED_DOWNWARD_SLIDES,
   },
   {
     kind: 'character',
