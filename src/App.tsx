@@ -2,7 +2,10 @@ import React, { Suspense, lazy, useEffect, useRef, useState, useCallback } from 
 import {
   PanelId,
   LATEST_BLOG_PANEL_ID,
+  SwipeDirection,
+  advancePresentationKonamiProgress,
   getCoordForPanel,
+  getDirectionFromGridDelta,
   getMultiSlideTransitionSteps,
   moveByDelta,
   resolveSwipeDelta,
@@ -73,6 +76,8 @@ export default function App() {
   const wheelCooldownRef = useRef<number>(0);
   const transitionTimersRef = useRef<number[]>([]);
   const presentationEntryTimerRef = useRef<number | null>(null);
+  const konamiProgressRef = useRef<number>(0);
+  const suppressClickUntilRef = useRef<number>(0);
 
   const isNavigationLocked =
     showSecretSister ||
@@ -81,6 +86,12 @@ export default function App() {
     showPresentation ||
     isEnteringPresentation ||
     isPanelModalOpen;
+
+  useEffect(() => {
+    if (isNavigationLocked) {
+      konamiProgressRef.current = 0;
+    }
+  }, [isNavigationLocked]);
 
   const clearTransitionSoundTimers = useCallback(() => {
     for (const id of transitionTimersRef.current) {
@@ -153,6 +164,7 @@ export default function App() {
 
   const handleOpenPresentation = useCallback(() => {
     if (showPresentation || isEnteringPresentation) return;
+    konamiProgressRef.current = 0;
     void loadPresentationModule();
     setIsEnteringPresentation(true);
     if (presentationEntryTimerRef.current !== null) {
@@ -165,6 +177,25 @@ export default function App() {
     }, 420);
   }, [isEnteringPresentation, showPresentation]);
 
+  const handleKonamiDirection = useCallback(
+    (direction: SwipeDirection): boolean => {
+      const { nextProgress, triggered } = advancePresentationKonamiProgress(
+        konamiProgressRef.current,
+        direction,
+        activePanelRef.current
+      );
+      konamiProgressRef.current = nextProgress;
+      if (triggered) {
+        ensureAudioAwake();
+        soundEngine.playPop();
+        handleOpenPresentation();
+        return true;
+      }
+      return false;
+    },
+    [ensureAudioAwake, handleOpenPresentation]
+  );
+
   // Keyboard navigation (Arrow keys)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -172,22 +203,26 @@ export default function App() {
 
       if (e.key === 'ArrowUp') {
         e.preventDefault();
+        if (handleKonamiDirection('up')) return;
         navigateToPanel(moveByDelta(activePanel, -1, 0));
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
+        if (handleKonamiDirection('down')) return;
         navigateToPanel(moveByDelta(activePanel, 1, 0));
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
+        if (handleKonamiDirection('left')) return;
         navigateToPanel(moveByDelta(activePanel, 0, -1));
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
+        if (handleKonamiDirection('right')) return;
         navigateToPanel(moveByDelta(activePanel, 0, 1));
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activePanel, isNavigationLocked, navigateToPanel]);
+  }, [activePanel, handleKonamiDirection, isNavigationLocked, navigateToPanel]);
 
   // Global window pointermove / pointerup listeners with strict single-axis locking
   useEffect(() => {
@@ -218,10 +253,16 @@ export default function App() {
       dragRef.current.lockedAxis = null;
       setDragOffset({ x: 0, y: 0 });
 
+      if (Math.hypot(dx, dy) > 8) {
+        suppressClickUntilRef.current = performance.now() + 90;
+      }
+
       if (isNavigationLocked) return;
 
       const { dRow, dCol } = resolveSwipeDelta(dx, dy, 24);
       if (dRow !== 0 || dCol !== 0) {
+        const direction = getDirectionFromGridDelta(dRow, dCol);
+        if (direction && handleKonamiDirection(direction)) return;
         const next = moveByDelta(activePanel, dRow, dCol);
         navigateToPanel(next);
       }
@@ -236,12 +277,12 @@ export default function App() {
       window.removeEventListener('pointerup', onWindowPointerUp);
       window.removeEventListener('pointercancel', onWindowPointerUp);
     };
-  }, [activePanel, isNavigationLocked, navigateToPanel]);
+  }, [activePanel, handleKonamiDirection, isNavigationLocked, navigateToPanel]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (isNavigationLocked) return;
     const target = e.target as HTMLElement | null;
-    if (target?.closest('button, a, [data-no-drag]')) {
+    if (target?.closest('a, input, textarea, select')) {
       return;
     }
     ensureAudioAwake();
@@ -269,6 +310,8 @@ export default function App() {
       const { dRow, dCol } = resolveSwipeDelta(-e.deltaX * 1.6, -e.deltaY * 1.6, 24);
       if (dRow !== 0 || dCol !== 0) {
         wheelCooldownRef.current = now;
+        const direction = getDirectionFromGridDelta(dRow, dCol);
+        if (direction && handleKonamiDirection(direction)) return;
         navigateToPanel(moveByDelta(activePanel, dRow, dCol));
       }
     }
@@ -279,6 +322,12 @@ export default function App() {
   return (
     <main
       onPointerDown={handlePointerDown}
+      onClickCapture={(e) => {
+        if (performance.now() < suppressClickUntilRef.current) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
       onWheel={handleWheel}
       onScroll={(e) => {
         if (e.currentTarget.scrollLeft !== 0) e.currentTarget.scrollLeft = 0;
@@ -327,11 +376,12 @@ export default function App() {
         {/* Row 1: W, C, E, BLOG_1 */}
         <div className="w-screen h-screen overflow-hidden">
           <WestCreativePanel
-            onNavigateToLatestBlog={() => navigateToPanel(LATEST_BLOG_PANEL_ID)}
+            onNavigateToLatestBlog={() => {
+              konamiProgressRef.current = 0;
+              navigateToPanel(LATEST_BLOG_PANEL_ID);
+            }}
             onOpenMoreJulia={() => setShowMoreJulia(true)}
             onOpenJuliaRenders={() => setShowJuliaRenders(true)}
-            onOpenPresentation={handleOpenPresentation}
-            isEnteringPresentation={isEnteringPresentation}
             onModalOpenChange={setIsPanelModalOpen}
             reopenJuliaTrigger={reopenJuliaCount}
           />
@@ -346,7 +396,12 @@ export default function App() {
         </div>
 
         <div className="w-screen h-screen overflow-hidden">
-          <BlogPostPanel onReturnToCreative={() => navigateToPanel('W')} />
+          <BlogPostPanel
+            onReturnToCreative={() => {
+              konamiProgressRef.current = 0;
+              navigateToPanel('W');
+            }}
+          />
         </div>
 
         {/* Row 2: SW, S, SE, empty */}
@@ -403,6 +458,7 @@ export default function App() {
         <Suspense fallback={<div className="fixed inset-0 z-50 bg-[#010502]" aria-busy="true" />}>
           <PresentationMode
             onReturnToAbyss={() => {
+              konamiProgressRef.current = 0;
               setShowPresentation(false);
               setIsEnteringPresentation(false);
               clearTransitionSoundTimers();

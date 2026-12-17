@@ -161,6 +161,74 @@ export function moveByDelta(current: PanelId, dRow: number, dCol: number): Panel
   return target ?? current;
 }
 
+export type SwipeDirection = 'up' | 'down' | 'left' | 'right';
+
+export const PRESENTATION_KONAMI_SEQUENCE: readonly SwipeDirection[] = [
+  'up',
+  'up',
+  'down',
+  'down',
+  'left',
+  'right',
+  'left',
+  'right',
+] as const;
+
+export function getSwipeDirectionFromDelta(
+  dx: number,
+  dy: number,
+  threshold = 24
+): SwipeDirection | null {
+  const absX = Math.abs(dx);
+  const absY = Math.abs(dy);
+
+  if (absX < threshold && absY < threshold) {
+    return null;
+  }
+
+  if (absX > absY) {
+    return dx < 0 ? 'left' : 'right';
+  }
+  return dy < 0 ? 'up' : 'down';
+}
+
+export function getDirectionFromGridDelta(
+  dRow: -1 | 0 | 1,
+  dCol: -1 | 0 | 1
+): SwipeDirection | null {
+  if (dRow === -1) return 'up';
+  if (dRow === 1) return 'down';
+  if (dCol === -1) return 'left';
+  if (dCol === 1) return 'right';
+  return null;
+}
+
+export function advancePresentationKonamiProgress(
+  currentProgress: number,
+  direction: SwipeDirection,
+  currentPanel: PanelId
+): { nextProgress: number; triggered: boolean } {
+  if (currentProgress <= 0 || currentProgress >= PRESENTATION_KONAMI_SEQUENCE.length) {
+    return {
+      nextProgress: currentPanel === 'C' && direction === PRESENTATION_KONAMI_SEQUENCE[0] ? 1 : 0,
+      triggered: false,
+    };
+  }
+
+  if (direction === PRESENTATION_KONAMI_SEQUENCE[currentProgress]) {
+    const nextProgress = currentProgress + 1;
+    if (nextProgress >= PRESENTATION_KONAMI_SEQUENCE.length) {
+      return { nextProgress: 0, triggered: true };
+    }
+    return { nextProgress, triggered: false };
+  }
+
+  return {
+    nextProgress: currentPanel === 'C' && direction === PRESENTATION_KONAMI_SEQUENCE[0] ? 1 : 0,
+    triggered: false,
+  };
+}
+
 /**
  * Resolves a swipe gesture vector (dx = endX - startX, dy = endY - startY) into a strictly orthogonal
  * grid delta (dRow, dCol) — only UP, DOWN, LEFT, or RIGHT.
@@ -174,17 +242,18 @@ export function resolveSwipeDelta(
   dy: number,
   threshold = 24
 ): { dRow: -1 | 0 | 1; dCol: -1 | 0 | 1 } {
-  const absX = Math.abs(dx);
-  const absY = Math.abs(dy);
-
-  if (absX < threshold && absY < threshold) {
-    return { dRow: 0, dCol: 0 };
-  }
-
-  if (absX > absY) {
-    return { dRow: 0, dCol: dx < 0 ? 1 : -1 };
-  } else {
-    return { dRow: dy < 0 ? 1 : -1, dCol: 0 };
+  const direction = getSwipeDirectionFromDelta(dx, dy, threshold);
+  switch (direction) {
+    case 'left':
+      return { dRow: 0, dCol: 1 };
+    case 'right':
+      return { dRow: 0, dCol: -1 };
+    case 'up':
+      return { dRow: 1, dCol: 0 };
+    case 'down':
+      return { dRow: -1, dCol: 0 };
+    case null:
+      return { dRow: 0, dCol: 0 };
   }
 }
 

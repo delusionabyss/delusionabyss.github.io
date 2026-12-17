@@ -1,8 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  PanelId,
+  PRESENTATION_KONAMI_SEQUENCE,
+  SwipeDirection,
+  advancePresentationKonamiProgress,
   getCoordForPanel,
+  getDirectionFromGridDelta,
   getPanelAtCoord,
+  getSwipeDirectionFromDelta,
   moveByDelta,
   resolveSwipeDelta,
   computeDiagonalFadeDelay,
@@ -119,5 +125,75 @@ test('getMultiSlideTransitionSteps emits one step per slide traversed in rapid s
     ['E', 'C', 'W']
   );
   assert.equal(backward.length, 3);
+});
+
+test('getSwipeDirectionFromDelta ignores micro-jitter and classifies dominant axis direction', () => {
+  assert.equal(getSwipeDirectionFromDelta(10, -15, 24), null);
+  assert.equal(getSwipeDirectionFromDelta(0, -120, 24), 'up');
+  assert.equal(getSwipeDirectionFromDelta(0, 120, 24), 'down');
+  assert.equal(getSwipeDirectionFromDelta(-120, 5, 24), 'left');
+  assert.equal(getSwipeDirectionFromDelta(120, -5, 24), 'right');
+});
+
+test('Presentation Konami swipe sequence triggers on reversed drag gestures matching N, N, S, S, W, E, W, E navigation from C', () => {
+  // Pulling down (dy > 0) moves to North ('up'), pulling up (dy < 0) moves to South ('down'),
+  // pulling right (dx > 0) moves to West ('left'), pulling left (dx < 0) moves to East ('right').
+  const navigationDragDeltas: Record<SwipeDirection, [number, number]> = {
+    up: [0, 120],
+    down: [0, -120],
+    left: [120, 0],
+    right: [-120, 0],
+  };
+
+  let panel: PanelId = 'C';
+  let progress = 0;
+  let triggeredCount = 0;
+
+  for (let i = 0; i < PRESENTATION_KONAMI_SEQUENCE.length; i++) {
+    const [dx, dy] = navigationDragDeltas[PRESENTATION_KONAMI_SEQUENCE[i]];
+    const { dRow, dCol } = resolveSwipeDelta(dx, dy);
+    const dir = getDirectionFromGridDelta(dRow, dCol)!;
+    const res = advancePresentationKonamiProgress(progress, dir, panel);
+    progress = res.nextProgress;
+    if (res.triggered) {
+      triggeredCount++;
+    } else {
+      assert.equal(progress, i + 1);
+      panel = moveByDelta(panel, dRow, dCol);
+    }
+  }
+
+  assert.equal(triggeredCount, 1);
+  assert.equal(progress, 0);
+});
+
+test('Presentation Konami sequence does NOT trigger when started off-center, unreversed, or interrupted', () => {
+  const offCenterPanels: PanelId[] = ['N', 'S', 'W', 'E', 'NW', 'NE', 'SW', 'SE', 'BLOG_1'];
+
+  for (const startPanel of offCenterPanels) {
+    let panel: PanelId = startPanel;
+    let progress = 0;
+    let triggered = false;
+    for (const seqDir of PRESENTATION_KONAMI_SEQUENCE) {
+      const { dRow, dCol } = resolveSwipeDelta(
+        seqDir === 'left' ? 100 : seqDir === 'right' ? -100 : 0,
+        seqDir === 'up' ? 100 : seqDir === 'down' ? -100 : 0
+      );
+      const dir = getDirectionFromGridDelta(dRow, dCol)!;
+      const res = advancePresentationKonamiProgress(progress, dir, panel);
+      progress = res.nextProgress;
+      if (res.triggered) triggered = true;
+      panel = moveByDelta(panel, dRow, dCol);
+    }
+    assert.equal(triggered, false, `Should not trigger when starting on ${startPanel}`);
+  }
+
+  // Wrong direction mid-sequence resets progress
+  let p = advancePresentationKonamiProgress(0, 'up', 'C').nextProgress;
+  assert.equal(p, 1);
+  p = advancePresentationKonamiProgress(p, 'up', 'N').nextProgress;
+  assert.equal(p, 2);
+  p = advancePresentationKonamiProgress(p, 'left', 'N').nextProgress;
+  assert.equal(p, 0);
 });
 

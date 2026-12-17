@@ -14,8 +14,6 @@ interface WestCreativePanelProps {
   onNavigateToLatestBlog: () => void;
   onOpenMoreJulia: () => void;
   onOpenJuliaRenders: () => void;
-  onOpenPresentation: () => void;
-  isEnteringPresentation?: boolean;
   onModalOpenChange?: (isOpen: boolean) => void;
   reopenJuliaTrigger?: number;
 }
@@ -32,8 +30,6 @@ export const WestCreativePanel: React.FC<WestCreativePanelProps> = ({
   onNavigateToLatestBlog,
   onOpenMoreJulia,
   onOpenJuliaRenders,
-  onOpenPresentation,
-  isEnteringPresentation = false,
   onModalOpenChange,
   reopenJuliaTrigger = 0,
 }) => {
@@ -350,96 +346,58 @@ export const WestCreativePanel: React.FC<WestCreativePanelProps> = ({
           </h2>
         </div>
 
-        {/* Centered uniform-size button cluster: slightly bigger, centered, scaled text */}
-        <div className="my-auto self-center mx-auto w-full max-w-[832px] flex flex-col items-center justify-center gap-6 phone-landscape:gap-3">
-          <div className="w-full flex flex-col sm:flex-row items-center justify-center gap-6 phone-landscape:gap-3">
-            {/* Top-Left Button: Julia */}
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playPop();
-                setActiveModal('julia');
-              }}
-              data-no-drag
-              className={UNIFORM_BUTTON_CLASS}
-            >
-              {!thumbFailed ? (
-                <img
-                  src="./assets/aistudio/Screenshot_from_2026-11-27_20-12-10_17262cc5.png"
-                  alt="Julia 3D character model preview"
-                  referrerPolicy="no-referrer"
-                  onError={() => setThumbFailed(true)}
-                  draggable={false}
-                  className="w-14 h-20 phone-landscape:w-11 phone-landscape:h-16 object-cover object-top border border-[#EAE6DF]/15 shrink-0 pointer-events-none select-none"
-                />
-              ) : (
-                <div className="w-14 h-20 phone-landscape:w-11 phone-landscape:h-16 bg-[#111110] border border-[#EAE6DF]/15 shrink-0 flex items-center justify-center font-josefin-slab text-sm text-[#EAE6DF]/50">
-                  3D
-                </div>
-              )}
-              <div className="min-w-0">
-                <div className="font-redaction-35 text-2xl md:text-[1.75rem] phone-landscape:text-xl text-[#EAE6DF] leading-tight">
-                  Julia
-                </div>
-                <div className="font-josefin-slab font-light text-base sm:text-lg md:text-[1.15rem] phone-landscape:text-sm text-[#EAE6DF]/80 group-hover:text-[#EAE6DF] transition-colors leading-snug whitespace-nowrap">
-                  3d model built in blender
-                </div>
-              </div>
-            </button>
-
-            {/* Top-Right Button: blog posts + to the right */}
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playPop();
-                onNavigateToLatestBlog();
-              }}
-              data-no-drag
-              className={`${UNIFORM_BUTTON_CLASS} justify-center text-center`}
-            >
-              <div className="min-w-0 text-center">
-                <div className="font-redaction-35 text-2xl md:text-[1.75rem] phone-landscape:text-xl text-[#EAE6DF] leading-tight">
-                  blog posts
-                </div>
-                <div className="font-josefin-slab font-light text-base sm:text-lg md:text-[1.15rem] phone-landscape:text-sm text-[#EAE6DF]/80 group-hover:text-[#EAE6DF] transition-colors leading-snug">
-                  to the right
-                </div>
-              </div>
-            </button>
-          </div>
-
-          {/* Bottom-Middle Button: Special Presentation */}
+        {/* Centered uniform-size button pair */}
+        <div className="my-auto self-center mx-auto w-full max-w-[832px] flex flex-col sm:flex-row items-center justify-center gap-6 phone-landscape:gap-3">
+          {/* Left Button: Julia */}
           <button
             type="button"
-            disabled={isEnteringPresentation}
             onClick={() => {
               soundEngine.playPop();
-              setActiveModal(null);
-              onOpenPresentation();
+              setActiveModal('julia');
             }}
             data-no-drag
-            className={`${UNIFORM_BUTTON_CLASS} justify-center text-center transition-all duration-300 ${
-              isEnteringPresentation
-                ? '!border-[#00FF66]/85 !bg-[#021206] shadow-[0_0_28px_rgba(0,255,102,0.22)]'
-                : ''
-            }`}
+            className={UNIFORM_BUTTON_CLASS}
+          >
+            {!thumbFailed ? (
+              <img
+                src="./assets/aistudio/Screenshot_from_2026-11-27_20-12-10_17262cc5.png"
+                alt="Julia 3D character model preview"
+                referrerPolicy="no-referrer"
+                onError={() => setThumbFailed(true)}
+                draggable={false}
+                className="w-14 h-20 phone-landscape:w-11 phone-landscape:h-16 object-cover object-top border border-[#EAE6DF]/15 shrink-0 pointer-events-none select-none"
+              />
+            ) : (
+              <div className="w-14 h-20 phone-landscape:w-11 phone-landscape:h-16 bg-[#111110] border border-[#EAE6DF]/15 shrink-0 flex items-center justify-center font-josefin-slab text-sm text-[#EAE6DF]/50">
+                3D
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="font-redaction-35 text-2xl md:text-[1.75rem] phone-landscape:text-xl text-[#EAE6DF] leading-tight">
+                Julia
+              </div>
+              <div className="font-josefin-slab font-light text-base sm:text-lg md:text-[1.15rem] phone-landscape:text-sm text-[#EAE6DF]/80 group-hover:text-[#EAE6DF] transition-colors leading-snug whitespace-nowrap">
+                3d model built in blender
+              </div>
+            </div>
+          </button>
+
+          {/* Right Button: blog posts + to the right */}
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playPop();
+              onNavigateToLatestBlog();
+            }}
+            data-no-drag
+            className={`${UNIFORM_BUTTON_CLASS} justify-center text-center`}
           >
             <div className="min-w-0 text-center">
-              <div
-                className={`font-redaction-35 text-2xl md:text-[1.75rem] phone-landscape:text-xl leading-tight transition-colors duration-300 ${
-                  isEnteringPresentation ? 'text-[#8BFFAF]' : 'text-[#EAE6DF]'
-                }`}
-              >
-                a special presentation
+              <div className="font-redaction-35 text-2xl md:text-[1.75rem] phone-landscape:text-xl text-[#EAE6DF] leading-tight">
+                blog posts
               </div>
-              <div
-                className={`font-josefin-slab font-light text-base sm:text-lg md:text-[1.15rem] phone-landscape:text-sm transition-colors leading-snug ${
-                  isEnteringPresentation
-                    ? 'text-[#00FF66]'
-                    : 'text-[#EAE6DF]/80 group-hover:text-[#EAE6DF]'
-                }`}
-              >
-                available for a limited time
+              <div className="font-josefin-slab font-light text-base sm:text-lg md:text-[1.15rem] phone-landscape:text-sm text-[#EAE6DF]/80 group-hover:text-[#EAE6DF] transition-colors leading-snug">
+                to the right
               </div>
             </div>
           </button>
